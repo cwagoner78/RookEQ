@@ -4,17 +4,19 @@ Rook EQ 1.1.1 is free for Windows, 64-bit VST3.
 
 [Download on Gumroad](https://cwagoner78.gumroad.com/l/rook-eq). Choose the installer or manual VST3 ZIP and follow its README. The installer is unsigned.
 
-Contact: [clintwagoner.com](https://clintwagoner.com/). Support and fixes are offered as time allows.
+Contact [Clint Wagoner](https://clintwagoner.com/). Support and fixes are offered as time allows.
 
 ## Send a private problem report
 
-In Rook EQ, choose **Settings → Report a problem**. Describe what happened, what you expected, and how to reproduce it. You can attach a PNG screenshot. The plugin sends your description, screenshot, build/host information, audio settings, and diagnostic excerpts from the current and most recent previous session in the same host. No audio or DAW projects are collected. Review your text and screenshot for private information before sending.
+**Built from source?** The default build has no reporting service or upload page configured. Choose **Save ZIP** to keep a local copy. Review its contents before sharing it privately.
 
-A successful submission displays an **RQ-…** receipt. Failed reports remain available for retry; nothing uploads until you choose Send or Retry. There is no manual log upload step. The plugin rotates and cleans up local logs while it runs. Uploaded reports remain in private storage without automatic expiry. Reporting is subject to service availability and capacity limits. Read the included PRIVACY.txt before sending.
+In the distributed plugin, choose **Settings → Report a problem**. Describe what happened, what you expected, and how to reproduce it. You can attach a PNG screenshot. The plugin sends your description, screenshot, build/host information, audio settings, and diagnostic excerpts from the current and most recent previous session in the same host. No audio or DAW projects are collected. Review your text and screenshot for private information before sending.
+
+A successful submission displays an **RQ-…** receipt. Failed reports remain available for retry. Nothing uploads until you choose Send or Retry. There is no manual log upload step. The plugin rotates and cleans up local logs while it runs. Uploaded reports remain in private storage without automatic expiry. Reporting is subject to service availability and capacity limits. Read the included PRIVACY.txt before sending.
 
 ## Report a bug
 
-Use the in-plugin form to send diagnostics privately. If you want to discuss an issue publicly, [open a bug report](https://github.com/cwagoner78/RookEQ/issues/new?template=bug_report.yml) and include:
+Use the in-plugin form to send diagnostics privately. If you want to discuss an issue publicly, [open a bug report](https://github.com/cwagoner78/RookEQ/issues/new?template=bug_report.yml) and include the following details.
 
 - Rook EQ version or build date.
 - DAW name and version, and Windows version.

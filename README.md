@@ -2,7 +2,7 @@
 
 **Free 12-band dynamic equalizer for Windows** · VST3 x64 · v1.1.1 · [Clint Wagoner](https://clintwagoner.com/tools.html)
 
-[Download on Gumroad](https://cwagoner78.gumroad.com/l/rook-eq) · [Quick start](docs/user-guide.md) · [Engineering notes](docs/engineering.md) · [Release notes](#release-notes) · [Support](SUPPORT.md)
+[Download on Gumroad](https://cwagoner78.gumroad.com/l/rook-eq) · [Quick start](docs/user-guide.md) · [Engineering notes](docs/engineering.md) · [Build and test](#build-and-test) · [Support](SUPPORT.md)
 
 ![Rook EQ in the Gauge theme showing two bands over the spectrum and the controls for the selected band](assets/rook-eq-interface.png)
 
@@ -14,7 +14,7 @@
 - **Dynamic EQ** with threshold, attack, release, and external sidechain control on gain-based filters.
 - **Stereo, Mid, and Side processing** for full-mix and targeted stereo work.
 - **Band listening** to isolate a frequency region and sweep it by ear.
-- **Output spectrum analyzer** with adjustable resolution, smoothing, and peak hold.
+- **Spectrum analyzer** with input, output and sidechain views, adjustable resolution, smoothing, and peak hold.
 - **Presets, input/output trims, and five interface themes.**
 
 ## Download
@@ -25,11 +25,36 @@ Choose the Windows installer or the manual VST3 ZIP on Gumroad. Enter $0 to down
 
 The installer is unsigned. See the included README for Windows security prompts and installation instructions. The ZIP contains a single VST3 file to copy into your VST3 folder.
 
-Rook EQ is free to use in personal and commercial audio work. The plugin source is private. This repository contains documentation and support resources. Support and future updates are not guaranteed.
+The released plugin is free for personal and commercial audio work. The [source terms](LICENSE.md) cover building, modifying and reusing the code.
+
+## Build and test
+
+The Windows VST3 build uses C++20, CMake 3.22 or newer, Git and Visual Studio with the Desktop development with C++ workload. CMake fetches [JUCE 8.0.15](https://github.com/juce-framework/JUCE/tree/8.0.15). Install [pluginval](https://github.com/Tracktion/pluginval) on your PATH before configuring to include validation at strictness 10.
+
+```powershell
+cmake -S . -B build -A x64
+cmake --build build --config Release --parallel 4
+ctest --test-dir build -C Release --output-on-failure
+```
+
+The VST3 bundle stays in `build/RookEQ_artefacts/Release/VST3/`. It shares the release's plugin ID and settings. Keep it outside your DAW's scan paths when comparing builds.
+
+The source includes the report dialog, ZIP export and retry logic. The hosted services require separate configuration through `ROOKEQ_REPORT_URL` and `ROOKEQ_UPLOAD_URL`. Both default to empty. The tests use a simulated server.
+
+To run just the standalone checks without JUCE, configure a separate build with `-DROOKEQ_BUILD_PLUGIN=OFF`.
+
+### Where to start
+
+- [BandChain.h](dsp/BandChain.h) handles per-band filtering, detector routing and crossfades.
+- [PluginProcessor.cpp](plugin/PluginProcessor.cpp) connects host automation, audio buffers and saved sessions.
+- [PluginEditor.cpp](plugin/PluginEditor.cpp) draws the analyzer and handles editing gestures.
+- [Tests](tools/dsptest/) cover the signal path, state recall and editor. The design sweep tracks known response deviations separately and fails if the expected counts change.
 
 ## Release notes
 
-**1.1.1 · November 2026** — Rook EQ is available as freeware for 64-bit Windows hosts. The interface now shows the plugin version under the logo. The installer and manual ZIP include installation, license and privacy information.
+**1.1.1 · November 2026**
+
+Rook EQ is available as freeware for 64-bit Windows hosts. The interface now shows the plugin version under the logo. The installer and manual ZIP include installation, license and privacy information.
 
 ## Documentation and feedback
 

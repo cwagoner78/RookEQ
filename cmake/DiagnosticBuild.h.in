@@ -1,0 +1,2 @@
+#pragma once
+#define ROOKEQ_BUILD_ID "@ROOKEQ_BUILD_ID@"

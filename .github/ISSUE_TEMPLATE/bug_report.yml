@@ -4,7 +4,7 @@ title: "[Bug] "
 body:
   - type: markdown
     attributes:
-      value: "Use Settings → Report a problem in Rook EQ to send diagnostics privately. This GitHub form creates a public issue."
+      value: "This issue is public. Keep diagnostics private. Tell us whether you used the distributed plugin or built it from source."
   - type: input
     id: build
     attributes:
@@ -40,4 +40,4 @@ body:
     id: attachments
     attributes:
       label: Screenshots or other details
-      description: "For UI issues, include display scaling and the number of open plugin windows. Attachments here are public; send diagnostics privately through Settings → Report a problem in Rook EQ."
+      description: "For UI issues, include display scaling and the number of open plugin windows. Attachments are public. Do not attach diagnostic ZIPs."

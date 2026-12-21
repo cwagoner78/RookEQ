@@ -1,4 +1,4 @@
-# Rook EQ: quick start and controls
+# Rook EQ quick start and controls
 
 This guide covers Rook EQ 1.1.1 for Windows VST3.
 
@@ -28,15 +28,15 @@ Rook EQ provides up to 12 bands. Select a node to show its controls. The availab
 
 Use **Q** to adjust width or resonance. Cut filters also provide a slope control. Controls that do not apply to the current shape are hidden.
 
-Hover over a node and use the mouse wheel to adjust Q. On low-cut and high-cut nodes, the wheel adjusts slope. Double-click a gain-based node to return its gain to 0 dB. Right-click a node to delete that band; use its power button to switch it off while retaining its settings.
+Hover over a node and use the mouse wheel to adjust Q. On low-cut and high-cut nodes, the wheel adjusts slope. Double-click a gain-based node to return its gain to 0 dB. Right-click a node to delete that band. Use its power button to switch it off while retaining its settings.
 
 ## Stereo, Mid, and Side
 
-The **ST**, **M**, and **S** buttons select the curve you are editing:
+Choose the curve to edit with the three mode buttons.
 
-- **ST:** process both channels.
-- **M:** process the center component of a stereo signal.
-- **S:** process the difference between the channels.
+- **LR** processes both channels.
+- **M** processes the center component of a stereo signal.
+- **S** processes the difference between the channels.
 
 With a mono input, the interface shows **MONO** instead. Mid/Side processing requires a stereo signal.
 
@@ -44,14 +44,14 @@ With a mono input, the interface shows **MONO** instead. Mid/Side processing req
 
 Dynamics are available on bell, low-shelf, high-shelf, and tilt-shelf bands. Select a band and enable dynamics from its floating controls.
 
-The band's gain sets the direction and maximum amount of the change. Negative gain applies a dynamic cut; positive gain applies a dynamic boost.
+The band's gain sets the direction and maximum amount of the change. Negative gain applies a dynamic cut. Positive gain applies a dynamic boost.
 
-- **Threshold:** the detector level above which the band reacts.
-- **At:** attack time, in milliseconds.
-- **Rl:** release time, in milliseconds.
-- **Sidechain:** use an external signal to trigger the band. Route that signal to the plugin's sidechain input in your DAW first.
+- **Threshold** sets the detector level above which the band reacts.
+- **Attack** sets how quickly the gain changes, in milliseconds.
+- **Release** sets how quickly the gain recovers, in milliseconds.
+- **SC** uses an external signal to trigger the band. Route that signal to the plugin's sidechain input in your DAW first.
 
-The detector-listen control lets you hear the signal driving the selected band's dynamics. Hold to listen; release to return to the normal output.
+Hold the detector-listen control to hear the signal driving the selected band's dynamics. Release it to return to the normal output.
 
 ## Band listening
 
@@ -59,18 +59,18 @@ Hold the band's headphones button to hear its frequency region. Drag sideways wh
 
 ## Analyzer and display
 
-Open analyzer settings with the analyzer button at the bottom right. The analyzer shows the output spectrum.
+Open **Settings → Analyzer Preferences**. Use **Post** for the processed signal, **Pre** for the input, **Pre + Post** to compare both traces, or **Sidechain** to inspect the external input.
 
 - Larger FFT sizes give finer frequency resolution with a slower response.
 - Smoothing reduces detail in the trace.
 - Speed controls how quickly the display responds and falls.
 - Peak hold retains a per-frequency peak line.
 
-Use the range selector above the graph to change the vertical display range. This changes the view, not the band's gain. The theme selector is in the top bar.
+Use **Settings → Graph Range** to change the vertical display range without changing band gain. Choose **Settings → Theme** for colors or **Settings → Interface Scale** to resize the controls.
 
 ## Presets and levels
 
-Use the save button in the top bar to save a preset. Click the preset name to load a `.rookeq` file. Your DAW also saves the plugin's settings with the session.
+Click the preset name. Choose **Open...** to load a `.rookeq` file, **Save As...** to create a new file, or **Save** to update the current file. Your DAW also saves the plugin's settings with the session.
 
 The input and output trims sit beside their meters. Adjust output level when comparing processed and bypassed sound. Click a meter to clear its clip indicator.
 
