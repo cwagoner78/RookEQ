@@ -2,7 +2,7 @@
 
 **Free 12-band dynamic equalizer for Windows** · VST3 x64 · v1.1.1 · [Clint Wagoner](https://clintwagoner.com/tools.html)
 
-[Download on Gumroad](https://cwagoner78.gumroad.com/l/rook-eq) · [Quick start](docs/user-guide.md) · [Engineering notes](docs/engineering.md) · [Build and test](#build-and-test) · [Support](SUPPORT.md)
+[Download](#download) · [What's next](#whats-next) · [Quick start](docs/user-guide.md) · [Engineering notes](docs/engineering.md) · [Build and test](#build-and-test) · [Support](SUPPORT.md)
 
 ![Rook EQ in the Gauge theme showing two bands over the spectrum and the controls for the selected band](assets/rook-eq-interface.png)
 
@@ -17,11 +17,25 @@
 - **Spectrum analyzer** with input, output and sidechain views, adjustable resolution, smoothing, and peak hold.
 - **Presets, input/output trims, and five interface themes.**
 
+## What's Next
+
+Rook EQ is under active development. The following improvements are planned for upcoming releases.
+
+| Feature | Status |
+|---|---|
+| **Linear Phase EQ** — Optional linear-phase processing mode. | Planned |
+| **Output Saturation** — Add harmonic color and warmth to the processed signal. | Planned |
+| **Band Visibility** — Dim unused band numbers to make active bands easier to identify. | Planned |
+
+Have an idea for Rook EQ? [Suggest a feature](https://github.com/cwagoner78/RookEQ/issues/new?template=feature_request.yml).
+
 ## Download
 
-[![Free download](assets/free-download.svg)](https://cwagoner78.gumroad.com/l/rook-eq)
+Download Rook EQ 1.1.1 for Windows directly from GitHub. Choose one of the two options below.
 
-Choose the Windows installer or the manual VST3 ZIP on Gumroad. Enter $0 to download for free. You can leave an optional payment to support the project.
+[![Download the Windows installer](assets/windows-installer.svg)](https://github.com/cwagoner78/RookEQ/releases/download/v1.1.1/RookEQ-1.1.1-unsigned-win64.exe) [![Download the manual VST3 ZIP](assets/manual-vst3.svg)](https://github.com/cwagoner78/RookEQ/releases/download/v1.1.1/RookEQ-1.1.1-win64-vst3.zip)
+
+You can also [download the same files on Gumroad](https://cwagoner78.gumroad.com/l/rook-eq). Enter $0 to download for free, or leave an optional payment to support the project.
 
 The installer is unsigned. See the included README for Windows security prompts and installation instructions. The ZIP contains a single VST3 file to copy into your VST3 folder.
 

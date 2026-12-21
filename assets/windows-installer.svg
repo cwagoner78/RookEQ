@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="218" height="48" viewBox="0 0 218 48" role="img" aria-label="Download Windows installer">
+  <rect width="218" height="48" rx="5" fill="#c32c2c"/>
+  <path d="M28 14v13m-6-6 6 6 6-6M19 27v6h18v-6" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="49" y="30" fill="#fff" font-family="Arial, sans-serif" font-size="16" font-weight="bold">Windows installer</text>
+</svg>
