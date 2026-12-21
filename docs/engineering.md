@@ -2,21 +2,6 @@
 
 I built Rook EQ in C++20 with JUCE. Two problems shaped the way I test the signal path. How long does a gain change take when the host changes buffer size? What happens to automation on one band while another band fades out?
 
-## Listening example
-
-[Play the comparison](https://raw.githubusercontent.com/cwagoner78/RookEQ/main/assets/rook-eq-ab.mp3) · 32 seconds · stereo · 48 kHz
-
-The demo uses an original synthesized drum, bass and keyboard loop with a narrow 932 Hz ring in the snare. A permanent cut would also affect the keys. The dynamic bell turns down that frequency when the snare hits and eases off between hits.
-
-| Time | Signal |
-| --- | --- |
-| 0:00 and 0:16 | Original eight-second phrase |
-| 0:08 and 0:24 | Same phrase through one dynamic bell |
-
-The C++ band processor rendered the loop offline in blocks of 256 samples per channel. The stereo bell used Q 7, a maximum cut of 13 dB, a threshold of −30 dB, a 2 ms attack and a 90 ms release. The detector followed the input.
-
-The dry and processed signals were matched for integrated loudness before encoding. In the decoded MP3, each eight-second section measured **−19.1 LUFS** and the highest true peak was **−2.2 dBTP**. The 932 Hz component fell by **6.4 to 7.6 dB** across the eight main snare hits. The measurement used a 100 ms Hann window starting 25 ms after each snare beat.
-
 ## Keeping gain changes consistent across buffer sizes
 
 A host delivers samples in blocks. My original trim ramp took one processing block to finish, so the host’s buffer setting changed the sound of the same fader move.

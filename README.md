@@ -4,14 +4,6 @@
 
 [Download on Gumroad](https://cwagoner78.gumroad.com/l/rook-eq) · [Quick start](docs/user-guide.md) · [Engineering notes](docs/engineering.md) · [Release notes](#release-notes) · [Support](SUPPORT.md)
 
-## Hear it on a snare
-
-[**Listen to the 32-second A/B comparison**](https://raw.githubusercontent.com/cwagoner78/RookEQ/main/assets/rook-eq-ab.mp3) · Stereo MP3, 1 MB
-
-Listen for the high ring just after each snare hit. The same phrase plays four times at matched loudness. The first eight seconds are dry. At 0:08, a dynamic bell cuts the ring at 932 Hz. The dry phrase returns at 0:16 and the EQ comes back at 0:24.
-
-The example runs the same loop through Rook EQ’s C++ processing engine. The [settings and measurements](docs/engineering.md#listening-example) explain what changed.
-
 ![Rook EQ in the Gauge theme showing two bands over the spectrum and the controls for the selected band](assets/rook-eq-interface.png)
 
 *Gauge interface from an earlier build. The settings and meter levels are illustrative.*
@@ -33,7 +25,7 @@ Choose the Windows installer or the manual VST3 ZIP on Gumroad. Enter $0 to down
 
 The installer is unsigned. See the included README for Windows security prompts and installation instructions. The ZIP contains a single VST3 file to copy into your VST3 folder.
 
-Rook EQ is free to use in personal and commercial audio work. The plugin source is private. This repository contains documentation, a listening example and support resources. Support and future updates are not guaranteed.
+Rook EQ is free to use in personal and commercial audio work. The plugin source is private. This repository contains documentation and support resources. Support and future updates are not guaranteed.
 
 ## Release notes
 
