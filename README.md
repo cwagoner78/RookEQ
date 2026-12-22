@@ -19,7 +19,7 @@
 
 ## What's Next
 
-These features are in development or planned for future releases.
+Follow the [Rook EQ roadmap at Red Rook Audio](https://redrookaudio.com/plugins/rook-eq/).
 
 | Feature | Status |
 |---|---|
