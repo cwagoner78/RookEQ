@@ -1,6 +1,6 @@
 # Rook EQ
 
-**Free 12-band dynamic equalizer for Windows** · VST3 x64 · v1.2.0 · [Clint Wagoner](https://clintwagoner.com/tools.html)
+**Free 12-band dynamic equalizer for Windows** · VST3 x64 · v1.3.0 · [Clint Wagoner](https://clintwagoner.com/tools.html)
 
 [Download](#download) · [What's next](#whats-next) · [Quick start](docs/user-guide.md) · [Engineering notes](docs/engineering.md) · [Build and test](#build-and-test) · [Support](SUPPORT.md)
 
@@ -11,6 +11,7 @@
 ## Features
 
 - **12 EQ bands** with bell, shelf, tilt, notch, band-pass, low-cut, and high-cut filters.
+- **Linear phase** for mixing and mastering. Leave **Lin Phase** off for zero added latency. [Latency and switching](docs/user-guide.md#linear-phase)
 - **Dynamic EQ** with threshold, attack, release, and external sidechain control on gain-based filters.
 - **Stereo, Mid, and Side processing** for full-mix and targeted stereo work.
 - **Band listening** to isolate a frequency region and sweep it by ear.
@@ -23,9 +24,8 @@ Follow the [Rook EQ roadmap at Red Rook Audio](https://redrookaudio.com/plugins/
 
 | Feature | Status |
 |---|---|
-| **Linear Phase EQ** — Optional linear-phase processing mode. | In development |
-| **Output Saturation** — Add harmonic color and warmth to the processed signal. | Planned |
-| **Band Visibility** — Dim unused band numbers to make active bands easier to identify. | Planned |
+| **Output Saturation** adds harmonic color and warmth to the processed signal. | Planned |
+| **Band Visibility** dims unused band numbers to make active bands easier to identify. | Planned |
 | **Multichannel bus support** for 5.1, 7.1 and immersive channel layouts used in Dolby Atmos workflows. | Planned |
 | **macOS support** for running Rook EQ on Mac. | Planned |
 
@@ -33,9 +33,9 @@ Have an idea for Rook EQ? [Suggest a feature](https://github.com/cwagoner78/Rook
 
 ## Download
 
-Download Rook EQ 1.2.0 for Windows directly from GitHub. Choose one of the two options below.
+Download Rook EQ 1.3.0 for Windows directly from GitHub. Choose one of the two options below.
 
-[![Download the Windows installer](assets/windows-installer.svg)](https://github.com/cwagoner78/RookEQ/releases/download/v1.2.0/RookEQ-1.2.0-unsigned-win64.exe) [![Download the manual VST3 ZIP](assets/manual-vst3.svg)](https://github.com/cwagoner78/RookEQ/releases/download/v1.2.0/RookEQ-1.2.0-win64-vst3.zip)
+[![Download the Windows installer](assets/windows-installer.svg)](https://github.com/cwagoner78/RookEQ/releases/download/v1.3.0/RookEQ-1.3.0-unsigned-win64.exe) [![Download the manual VST3 ZIP](assets/manual-vst3.svg)](https://github.com/cwagoner78/RookEQ/releases/download/v1.3.0/RookEQ-1.3.0-win64-vst3.zip)
 
 You can also [download the same files on Gumroad](https://cwagoner78.gumroad.com/l/rook-eq). Enter $0 to download for free, or leave an optional payment to support the project.
 
@@ -62,11 +62,16 @@ To run just the standalone checks without JUCE, configure a separate build with 
 ### Where to start
 
 - [BandChain.h](dsp/BandChain.h) handles per-band filtering, detector routing and crossfades.
+- [LinearPhase.h](dsp/LinearPhase.h) builds symmetric filters for the Mid and Side signals.
 - [PluginProcessor.cpp](plugin/PluginProcessor.cpp) connects host automation, audio buffers and saved sessions.
 - [PluginEditor.cpp](plugin/PluginEditor.cpp) draws the analyzer and handles editing gestures.
 - [Tests](tools/dsptest/) cover the signal path, state recall and editor. The design sweep tracks known response deviations separately and fails if the expected counts change.
 
 ## Release notes
+
+**[1.3.0](https://github.com/cwagoner78/RookEQ/releases/tag/v1.3.0) · December 2026**
+
+Use **Lin Phase** beside the preset selector to switch modes during playback. It starts off in existing projects. At 48 kHz, enabling it adds about 91 ms of delay. Switching off during playback may produce a faint artifact. Switch while stopped for a clean take.
 
 **[1.2.0](https://github.com/cwagoner78/RookEQ/releases/tag/v1.2.0) · December 2026**
 

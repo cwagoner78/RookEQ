@@ -24,9 +24,11 @@ struct RookEQEditorTestAccess
     { for (int tick = 0; tick < 60; ++tick) e.timerCallback(); }
     static juce::Component& inputListenButton (RookEQEditor& e) { return e.tag.dynAuditionBtn; }
     static juce::Component& thresholdMeter (RookEQEditor& e) { return e.tag.dynMeter; }
+    static juce::Button& phaseButton (RookEQEditor& e) { return e.linearPhase; }
     static std::vector<juce::Component*> namedControls (RookEQEditor& e)
     {
         return { &e.settingsButton, &e.presetBtn, &e.previousPresetButton, &e.nextPresetButton,
+                 &e.linearPhase,
                  &e.undoButton, &e.redoButton, &e.comparisonAButton, &e.comparisonBButton,
                  &e.copyComparisonButton, &e.bypass, &e.resetButton, &e.panel.freq,
                  &e.panel.gain, &e.panel.q, &e.panel.modeBox, &e.panel.slopeBox,
@@ -2748,6 +2750,35 @@ int main (int argc, char** argv)
         expectTrue (ed.keyPressed (juce::KeyPress ('z', commandShift, 0))
                         && std::abs (getParam (p, "b1_gain") - 5.0f) < 0.01f,
                     "Command/Ctrl+Shift+Z invokes plugin-local Redo");
+    }
+
+    {
+        std::puts ("Linear phase header control");
+        RookEQProcessor p;
+        prepare (p);
+        std::unique_ptr<RookEQEditor> ed (TA::createEditor (p));
+        ed->setVisible (true);
+        ed->setSize (1040, 560);
+        auto& button = TA::phaseButton (*ed);
+        expectTrue (button.isVisible() && button.getWantsKeyboardFocus()
+                        && float (button.getX()) > TA::brandBadgeBounds (*ed).getRight()
+                        && button.getRight() < TA::previousPresetBounds (*ed).getX()
+                        && ed->getComponentAt (button.getBounds().getCentre()) == &button,
+                    "Lin Phase is reachable between the brand and presets at minimum width");
+        expectTrue (! button.getToggleState() && getParam (p, "linearPhase") == 0.0f,
+                    "regular EQ is selected by default");
+        const auto click = eventAt (button, button.getLocalBounds().getCentre().toFloat(), 1);
+        juce::Component& target = button;
+        target.mouseDown (click);
+        target.mouseUp (click);
+        expectTrue (button.getToggleState() && getParam (p, "linearPhase") == 1.0f,
+                    "clicking Lin Phase enables the processor parameter");
+        expectTrue (p.undo() && ! p.canUndo() && ! button.getToggleState()
+                        && getParam (p, "linearPhase") == 0.0f,
+                    "one undo restores regular EQ and the button");
+        setParam (p, "linearPhase", 1.0f);
+        expectTrue (button.getToggleState() && ! p.canUndo(),
+                    "a host change updates Lin Phase without another edit");
     }
 
     {

@@ -197,6 +197,13 @@ RookEQEditor::RookEQEditor (RookEQProcessor& p, const juce::File& preferences)
     addAndMakeVisible (bypass);
     bypassAtt = std::make_unique<ButtonAttach> (s, "bypass", bypass);
 
+    linearPhase.text = "Lin Phase";
+    linearPhase.labelHeight = 16.0f;
+    linearPhase.setClickingTogglesState (true);
+    linearPhase.setTooltip ("Off adds no latency. Linear phase adds delay. Your host may briefly interrupt playback when switching.");
+    addAndMakeVisible (linearPhase);
+    linearPhaseAtt = std::make_unique<ButtonAttach> (s, "linearPhase", linearPhase);
+
     {
         static const char* const kModeText[3] = { "LR", "M", "S" };
         static const char* const kModeTip[3]  = {
@@ -821,6 +828,7 @@ RookEQEditor::RookEQEditor (RookEQProcessor& p, const juce::File& preferences)
     refreshPanel();
 
     const std::pair<juce::Component*, const char*> names[] = {
+        { &linearPhase, "Linear phase EQ" },
         { &bypass, "Bypass" }, { &settingsButton, "Settings" }, { &presetBtn, "Preset menu" },
         { &previousPresetButton, "Previous preset" }, { &nextPresetButton, "Next preset" },
         { &undoButton, "Undo" }, { &redoButton, "Redo" }, { &resetButton, "Reset all parameters" },
@@ -1100,7 +1108,7 @@ void RookEQEditor::IconButton::paintButton (juce::Graphics& g, bool isMouseOverB
         g.setColour (colour);
         if (text.isNotEmpty())
         {
-            g.setFont (rookeq::bodyFont (text.length() > 1 ? 10.5f : 17.0f));
+            g.setFont (rookeq::bodyFont (text.length() > 1 ? labelHeight : 17.0f));
             g.drawText (text, getLocalBounds(), juce::Justification::centred);
         }
         else if (consoleEdge == ConsoleEdge::left || consoleEdge == ConsoleEdge::right)
@@ -1395,6 +1403,7 @@ void RookEQEditor::applyTheme()
         b->setColour (juce::ToggleButton::tickDisabledColourId, th.textDim);
     }
     for (juce::Button* b : std::initializer_list<juce::Button*> {
+             &linearPhase,
              &bypass, &resetButton, &settingsButton,
              &modeButtons[0], &modeButtons[1], &modeButtons[2], &monoTag,
              &tag.dynExpandBtn, &tag.listenBtn, &tag.dynOnBtn,
@@ -5275,6 +5284,7 @@ void RookEQEditor::layoutConsole()
     themeBox.setBounds ({}); scaleBox.setBounds ({});
     const int headerShift = (w - 1180) / 2;
     previousPresetButton.setBounds (421 + headerShift, 16, 31, 30);
+    linearPhase.setBounds (previousPresetButton.getX() - 98, 16, 84, 30);
     presetBtn.setBounds (452 + headerShift, 16, 189, 30);
     nextPresetButton.setBounds (641 + headerShift, 16, 32, 30);
     undoButton.setBounds (682 + headerShift, 18, 30, 26);

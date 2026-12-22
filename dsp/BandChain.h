@@ -4,6 +4,7 @@
 #include <array>
 #include <atomic>
 #include <cmath>
+#include <type_traits>
 #include <vector>
 
 #include "Band.h"
@@ -31,6 +32,11 @@ public:
         toggleFadeLen = std::max (1, int (toggleFadeSeconds * sr));
         fadeLen = structuralFadeLen;
         scratch.assign (size_t (std::max (1, maxBlockSize)), 0.0f);
+        prime();
+    }
+
+    void prime() noexcept
+    {
         for (int b = 0; b < NumBands; ++b)
         {
             smoothed[b] = target[b];
@@ -38,8 +44,6 @@ public:
             slot[1].designs[b] = slot[0].designs[b];
             designTarget[b] = slot[0].designs[b];
             dynamics[b].prepare (sr);
-            dynamicOffsetDb[b].store (0.0, std::memory_order_relaxed);
-            envelopeDb[b].store (-180.0, std::memory_order_relaxed);
         }
         rebuildAll = true;
         offLive.fill (false);
@@ -70,7 +74,11 @@ public:
         clearAuditionSource();
         // Start at threshold so the first transient gets the full attack.
         for (int b = 0; b < NumBands; ++b)
+        {
             dynamics[size_t (b)].reset (smoothed[b].dynThresholdDb);
+            dynamicOffsetDb[b].store (0.0, std::memory_order_relaxed);
+            envelopeDb[b].store (-180.0, std::memory_order_relaxed);
+        }
     }
 
     void setBand (int index, const Band& b) noexcept
@@ -147,7 +155,7 @@ public:
 
             const bool dynActive = s.enabled && s.dynOn && shapeUsesGain (s.shape);
 
-            const bool settled = ! shapeSwitch && ! orderSwitch && ! dynActive
+            const bool settled = ! shapeSwitch && ! orderSwitch && ! dynActive && s.dynOn == dynWasOn
                 && s.frequencyHz == t.frequencyHz && s.gainDb == t.gainDb && s.q == t.q;
             if (! settled || rebuildAll)
             {
@@ -256,12 +264,13 @@ public:
         }
     }
 
+    template <class Observer = std::nullptr_t>
     void process (float* const* channels, int numChannelsIn, int numSamples,
                   float* const* sidechainChannels = nullptr, int numSidechainChannels = 0,
                   int auditionBand = -1, float* const* auditionOut = nullptr,
                   int auditionCapacity = 0,
                   int listenBand = -1, float* const* listenOut = nullptr,
-                  int listenCapacity = 0) noexcept
+                  int listenCapacity = 0, Observer observe = nullptr) noexcept
     {
         const int chans = std::min (numChannelsIn, NumChannels);
 
@@ -298,12 +307,17 @@ public:
                                ? std::min (numSidechainChannels, NumChannels) : 0;
             float extBuf[NumChannels][updateInterval];
             for (int c = 0; c < scChans; ++c)
-                std::copy (sidechainChannels[c] + done, sidechainChannels[c] + done + n, extBuf[c]);
+                std::transform (sidechainChannels[c] + done, sidechainChannels[c] + done + n,
+                                extBuf[c], [] (float x) { return std::isfinite (x) ? x : 0.0f; });
             for (int c = scChans; c < NumChannels; ++c)
                 std::fill (extBuf[c], extBuf[c] + n, 0.0f);
 
             for (int c = 0; c < chans; ++c)
                 processChannel (c, channels[c] + done, n);
+
+            if constexpr (! std::is_same_v<Observer, std::nullptr_t>)
+                observe (done, n, detectBuf, channels, slot[active].designs, slot[pending].designs,
+                         fading ? blockFadeStart : 0, fadeLen);
 
             if (listenOut != nullptr)
                 runListen (channels, chans, n, listenBand, listenOut, done);

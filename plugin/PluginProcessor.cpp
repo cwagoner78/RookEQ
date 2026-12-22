@@ -3,6 +3,8 @@
 #include "plugin/PluginEditor.h"
 #include "plugin/ValueFormat.h"
 
+#include "dsp/LinearPhase.h"
+
 #include <pluginterfaces/base/funknown.h>
 
 #include <cstring>
@@ -339,6 +341,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout RookEQProcessor::makeLayout(
         layout.add (std::make_unique<AudioParameterBool> (
             ParameterID { p + "dynext", 1 }, n + "Dyn External Sidechain", false));
     }
+    layout.add (std::make_unique<AudioParameterBool> (ParameterID { "linearPhase", 2 }, "Lin Phase", false));
     return layout;
 }
 
@@ -371,6 +374,7 @@ RookEQProcessor::RookEQProcessor()
     outputGain = apvts.getRawParameterValue ("outgain");
     bypass = apvts.getRawParameterValue ("bypass");
     bypassParam = apvts.getParameter ("bypass");
+    linearPhase = apvts.getRawParameterValue ("linearPhase");
 
     for (auto* parameter : getParameters())
         parameter->addListener (this);
@@ -411,6 +415,7 @@ bool RookEQProcessor::sidechainAnalyzerAvailable() const noexcept
 
 RookEQProcessor::~RookEQProcessor()
 {
+    stopTimer();
     reporter.reset();
     diags.stop();
     for (auto* parameter : getParameters())
@@ -503,6 +508,8 @@ uint64_t RookEQProcessor::soundStateFingerprint() const noexcept
     for (auto* parameter : getParameters())
     {
         const float value = parameter->getValue();
+        if (value == 0 && parameter == apvts.getParameter ("linearPhase"))
+            continue;
         uint32_t bits = 0;
         static_assert (sizeof (bits) == sizeof (value));
         std::memcpy (&bits, &value, sizeof (bits));
@@ -614,6 +621,27 @@ void RookEQProcessor::copyComparisonAtoB()
     endUndoableEdit();
 }
 
+void RookEQProcessor::applyPhaseLatency (int samples, bool resume)
+{
+    if (appliedDelay.load() == samples)
+        return;
+    startAtEndpoint.store (resume);
+    appliedDelay.store (samples);
+    setLatencySamples (samples);
+}
+
+void RookEQProcessor::timerCallback()
+{
+    const int delay = availableDelay.load();
+    if (delay == 0)
+        return;
+    const auto last = lastAudioAt.load();
+    const bool idle = juce::Time::getMillisecondCounter() - last >= phaseIdleMs;
+    const bool linear = linearPhase->load() > 0.5f;
+    if (! linear || phaseReady.load() || idle)
+        applyPhaseLatency (linear ? delay : 0, idle);
+}
+
 void RookEQProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
 {
     pullParameters();
@@ -621,7 +649,8 @@ void RookEQProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
     preparedBlock = maxBlock;
     chain.prepare (sampleRate, maxBlock);
 
-    setLatencySamples (0);
+    availableDelay.store (0);
+    phase = std::make_unique<rookeq::LinearPhase<numBands>> (sampleRate, maxBlock);
 
     dryBuffer.setSize (2, maxBlock, false, true, true);
     auditionBuffer.setSize (2, maxBlock, false, true, true);
@@ -639,15 +668,29 @@ void RookEQProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
     outputTrim.reset (sampleRate, kTrimRampSeconds);
     inputTrim.setCurrentAndTargetValue (gainFromDb (inputGain->load()));
     outputTrim.setCurrentAndTargetValue (gainFromDb (outputGain->load()));
+    firstBlock = true;
+    phaseReady.store (true);
+    availableDelay.store (phase->latency());
+    startTimer (8);
+    applyPhaseLatency (linearPhase->load() > 0.5f ? phase->latency() : 0, true);
 }
 
-void RookEQProcessor::releaseResources() {}
+void RookEQProcessor::releaseResources()
+{
+    availableDelay.store (0);
+    stopTimer();
+}
 
 void RookEQProcessor::reset()
 {
     chain.reset();
     inputTrim.setCurrentAndTargetValue (gainFromDb (inputGain->load()));
     outputTrim.setCurrentAndTargetValue (gainFromDb (outputGain->load()));
+    bypassMix = bypass->load() > 0.5f ? 1.0f : 0.0f;
+    listenActive = -1;
+    listenMix = 0.0f;
+    firstBlock = true;
+    phaseReady.store (true);
     auditionActive = -1;
     auditionMix = 0.0f;
     inProbe.reset();
@@ -677,7 +720,8 @@ double RookEQProcessor::getTailLengthSeconds() const
 {
     const double sr = getSampleRate() > 0.0 ? getSampleRate() : 48000.0;
     // Previous settings may still be audible during a crossfade.
-    const double transitionAllowance = decltype (chain)::toggleFadeSeconds;
+    double transitionAllowance = decltype (chain)::toggleFadeSeconds;
+    transitionAllowance += 2.0 * appliedDelay.load() / sr;
     struct Section { double b0, h1, h2; std::complex<double> p1, p2; };
     std::array<Section, numBands * BandDesign::maxSections> sections {};
     int count = 0, finiteSamples = 0;
@@ -771,9 +815,44 @@ void RookEQProcessor::pullParameters()
 
 void RookEQProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer&)
 {
+    processAudio (buffer, bypass->load() > 0.5f);
+}
+
+void RookEQProcessor::processBlockBypassed (juce::AudioBuffer<float>& buffer, juce::MidiBuffer&)
+{
+    processAudio (buffer, true);
+}
+
+void RookEQProcessor::processAudio (juce::AudioBuffer<float>& buffer, bool bypassed)
+{
     const int total = buffer.getNumSamples();
 
-    diags.noteBlock (getSampleRate(), total, bypass->load() > 0.5f);
+    diags.noteBlock (getSampleRate(), total, bypassed);
+    if (! phase || total <= 0)
+        return;
+    const auto now = juce::Time::getMillisecondCounter();
+    const bool resumed = now - lastAudioAt.exchange (now) >= phaseIdleMs;
+    const bool previous = blockLinear;
+    blockLinear = appliedDelay.load() != 0;
+    if (firstBlock)
+    {
+        if (blockLinear)
+        {
+            pullParameters();
+            chain.prime();
+            inputTrim.setCurrentAndTargetValue (gainFromDb (inputGain->load()));
+            outputTrim.setCurrentAndTargetValue (gainFromDb (outputGain->load()));
+            bypassMix = bypassed ? 1.0f : 0.0f;
+        }
+        phase->reset (blockLinear, (1 - bypassMix) * outputTrim.getCurrentValue());
+        firstBlock = false;
+    }
+    else if ((resumed && ! phase->settled (blockLinear))
+             || (blockLinear != previous && (startAtEndpoint.load() || (blockLinear && ! phase->ready()))))
+    {
+        phase->reset (blockLinear, (1 - bypassMix) * outputTrim.getCurrentValue());
+    }
+    phase->setRunning (blockLinear || linearPhase->load() > 0.5f);
 
     if (preparedBlock > 0 && total > preparedBlock)
     {
@@ -788,16 +867,16 @@ void RookEQProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Midi
                     ptrs[ch] = buffer.getWritePointer (ch) + off;
 
                 juce::AudioBuffer<float> view (ptrs, chans, len);
-                processChunk (view);
+                processChunk (view, bypassed);
             }
             return;
         }
     }
 
-    processChunk (buffer);
+    processChunk (buffer, bypassed);
 }
 
-void RookEQProcessor::processChunk (juce::AudioBuffer<float>& buffer)
+void RookEQProcessor::processChunk (juce::AudioBuffer<float>& buffer, bool bypassed)
 {
     juce::ScopedNoDenormals noDenormals;
 
@@ -811,7 +890,6 @@ void RookEQProcessor::processChunk (juce::AudioBuffer<float>& buffer)
         buffer.clear (ch, 0, buffer.getNumSamples());
 
     const int n = buffer.getNumSamples();
-    const bool bypassed = bypass->load() > 0.5f;
     // Fade out monitoring before bypass to avoid overlapping gain dips.
     const float bypassTarget = (bypassed && (listenMix > 0.0f || auditionMix > 0.0f)) ? bypassMix
                              : bypassed ? 1.0f : 0.0f;
@@ -831,19 +909,35 @@ void RookEQProcessor::processChunk (juce::AudioBuffer<float>& buffer)
     }
 
     const bool canMix = dryBuffer.getNumSamples() >= n;
+    if (! canMix || chans < 1)
+        return;
+    int invalid = 0;
+    for (int ch = 0; ch < chans; ++ch)
+    {
+        auto* samples = buffer.getWritePointer (ch);
+        for (int i = 0; i < n; ++i)
+            if (! std::isfinite (samples[i]))
+            {
+                samples[i] = 0;
+                ++invalid;
+            }
+    }
+    diags.noteNonFinite (invalid);
 
     if (canMix)
         for (int ch = 0; ch < chans; ++ch)
             juce::FloatVectorOperations::copy (dryBuffer.getWritePointer (ch),
                                                buffer.getReadPointer (ch), n);
 
-    if (bypassed && (bypassMix >= 1.0f || ! canMix))
+    if (bypassed && bypassMix >= 1.0f && ! blockLinear && phase->settled (false) && linearPhase->load() <= 0.5f)
     {
         bypassMix = 1.0f;
         // Clear the frozen filter tail before the chain resumes.
         if (! chainSilenced)
         {
             chain.reset();
+            phase->reset (false, 0);
+            phaseReady.store (false);
             chainSilenced = true;
         }
         listenActive = -1;
@@ -886,6 +980,11 @@ void RookEQProcessor::processChunk (juce::AudioBuffer<float>& buffer)
     if (wantListen != listenActive && listenMix <= 0.0f)
         listenActive = wantListen;
     const int runListen = canListen ? listenActive : -1;
+    const auto observe = [this, chans] (int offset, int size, const auto& raw, auto wet,
+                                               const auto& active, const auto& next, int remaining, int duration)
+    {
+        phase->observe (offset, size, raw, wet, chans, active, next, remaining, duration);
+    };
     chain.process (buffer.getArrayOfWritePointers(), chans, n,
                    scBuffer.getNumChannels() > 0 ? scBuffer.getArrayOfWritePointers() : nullptr,
                    scBuffer.getNumChannels(),
@@ -894,7 +993,7 @@ void RookEQProcessor::processChunk (juce::AudioBuffer<float>& buffer)
                    runAudition >= 0 ? auditionBuffer.getNumSamples() : 0,
                    runListen,
                    runListen >= 0 ? listenBuffer.getArrayOfWritePointers() : nullptr,
-                   runListen >= 0 ? listenBuffer.getNumSamples() : 0);
+                   runListen >= 0 ? listenBuffer.getNumSamples() : 0, observe);
 
     outputTrim.setTargetValue (gainFromDb (outputGain->load()));
     if (outputTrim.isSmoothing())
@@ -902,6 +1001,7 @@ void RookEQProcessor::processChunk (juce::AudioBuffer<float>& buffer)
         for (int i = 0; i < n; ++i)
         {
             const float gain = outputTrim.getNextValue();
+            phase->setGain (i, gain);
             for (int ch = 0; ch < chans; ++ch)
             {
                 buffer.getWritePointer (ch)[i] *= gain;
@@ -912,6 +1012,8 @@ void RookEQProcessor::processChunk (juce::AudioBuffer<float>& buffer)
     else
     {
         const float gain = outputTrim.getCurrentValue();
+        for (int i = 0; i < n; ++i)
+            phase->setGain (i, gain);
         mainBuffer.applyGain (gain);
         if (runListen >= 0) listenBuffer.applyGain (0, n, gain);
     }
@@ -930,6 +1032,8 @@ void RookEQProcessor::processChunk (juce::AudioBuffer<float>& buffer)
             {
                 if (mix < target)      mix = juce::jmin (target, mix + step);
                 else if (mix > target) mix = juce::jmax (target, mix - step);
+                if (ch == 0)
+                    phase->fadeWet (i, 1.0f - mix);
                 out[i] = out[i] * (1.0f - mix) + in[i] * mix;
             }
         }
@@ -969,6 +1073,8 @@ void RookEQProcessor::processChunk (juce::AudioBuffer<float>& buffer)
         listenMix = 0.0f;
     }
 
+    phase->finish (buffer.getArrayOfWritePointers(), chans, n, blockLinear);
+    phaseReady.store (phase->ready());
     postSpecTap.push (buffer.getArrayOfReadPointers(), chans, n);
 
     int bad = 0;
@@ -1061,6 +1167,16 @@ void RookEQProcessor::setStateInformation (const void* data, int sizeInBytes)
                 tree.removeChild (comparisonTree, nullptr);
             }
 
+            const auto includePhase = [] (juce::ValueTree sound)
+            {
+                if (sound.isValid() && ! sound.getChildWithProperty ("id", "linearPhase").isValid())
+                    sound.appendChild (juce::ValueTree ("PARAM", { { "id", "linearPhase" }, { "value", 0.0f } }), nullptr);
+            };
+            includePhase (tree);
+            if (comparisonValid)
+                for (auto& slot : recalledComparisons)
+                    includePhase (slot);
+
             editorWidth  = int (tree.getProperty ("editorWidth",  Defaults::editorWidth));
             editorHeight = int (tree.getProperty ("editorHeight", Defaults::editorHeight));
             editorView   = juce::jlimit (0, 2,
@@ -1114,6 +1230,10 @@ void RookEQProcessor::setStateInformation (const void* data, int sizeInBytes)
             ++stateReloads;
             if (! restoringUndoState && undoCaptureDepth == 0)
                 undoHistory.clearUndoHistory();
+            if (auto* manager = juce::MessageManager::getInstanceWithoutCreating();
+                ! restoringUndoState && manager != nullptr && manager->isThisTheMessageThread())
+                if (const int delay = availableDelay.load())
+                    applyPhaseLatency (linearPhase->load() > 0.5f ? delay : 0, true);
         }
 }
 

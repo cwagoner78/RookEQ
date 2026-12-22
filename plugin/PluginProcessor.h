@@ -8,12 +8,15 @@
 #include "plugin/LevelProbe.h"
 #include "plugin/SpectrumTap.h"
 
+namespace rookeq { template <int Bands> class LinearPhase; }
+
 namespace rookeq::routing
 {
 bool reaperReceiveFeedsSidechain (int sourceChannelFlags, int destinationChannelFlags) noexcept;
 }
 
 class RookEQProcessor : public juce::AudioProcessor,
+                        private juce::Timer,
                         private juce::AudioProcessorParameter::Listener
 {
 public:
@@ -26,6 +29,7 @@ public:
     void releaseResources() override;
     bool isBusesLayoutSupported (const BusesLayout& layouts) const override;
     void processBlock (juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
+    void processBlockBypassed (juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
 
     juce::AudioProcessorEditor* createEditor() override;
     bool hasEditor() const override { return true; }
@@ -215,7 +219,19 @@ private:
     static constexpr int kMaxSplitChans = 8;
     static constexpr double kTrimRampSeconds = 0.015;
 
-    void processChunk (juce::AudioBuffer<float>& buffer);
+    void processAudio (juce::AudioBuffer<float>& buffer, bool bypassed);
+    void processChunk (juce::AudioBuffer<float>& buffer, bool bypassed);
+
+    void timerCallback() override;
+    void applyPhaseLatency (int samples, bool resume);
+    std::atomic<float>* linearPhase = nullptr;
+    std::unique_ptr<rookeq::LinearPhase<numBands>> phase;
+    std::atomic<int> availableDelay { 0 }, appliedDelay { 0 };
+    static constexpr juce::uint32 phaseIdleMs = 100;
+    std::atomic<juce::uint32> lastAudioAt { 0 };
+    std::atomic<bool> phaseReady { true }, startAtEndpoint { true };
+    bool firstBlock = true;
+    bool blockLinear = false;
 
     int preparedBlock = 0;
     juce::AudioBuffer<float> dryBuffer;

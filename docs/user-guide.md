@@ -1,10 +1,10 @@
 # Rook EQ quick start and controls
 
-This guide covers Rook EQ 1.2.0 for Windows VST3.
+This guide covers Rook EQ 1.3.0 for Windows VST3.
 
 ## Getting started
 
-Rook EQ runs in a 64-bit Windows DAW that supports VST3 plugins. Download the installer or manual VST3 ZIP from [GitHub](https://github.com/cwagoner78/RookEQ/releases/tag/v1.2.0) or [Gumroad](https://cwagoner78.gumroad.com/l/rook-eq). Follow the included README, then rescan your DAW's plugin list.
+Rook EQ runs in a 64-bit Windows DAW that supports VST3 plugins. Download the installer or manual VST3 ZIP from [GitHub](https://github.com/cwagoner78/RookEQ/releases/tag/v1.3.0) or [Gumroad](https://cwagoner78.gumroad.com/l/rook-eq). Follow the included README, then rescan your DAW's plugin list.
 
 1. Insert Rook EQ on an audio track or bus.
 2. Play the section you want to work on.
@@ -12,6 +12,20 @@ Rook EQ runs in a 64-bit Windows DAW that supports VST3 plugins. Download the in
 4. Drag the band's node horizontally to set frequency. For bell and shelf filters, drag vertically to set gain.
 5. Use the selected band's controls below the graph for exact values and filter shape.
 6. Compare with bypass and adjust the output trim as needed.
+
+## Linear phase
+
+Use **Lin Phase** to the left of the preset selector. Leave it off while tracking or monitoring live input for zero added latency. Enable it when you want linear-phase filtering, for example when combining parallel tracks. Save the project to recall your choice. Projects saved before 1.3.0 open with it off.
+
+| Sample rate | Delay with Lin Phase on | Time |
+|---|---:|---:|
+| 44.1 kHz | 4,352 samples | 98.7 ms |
+| 48 kHz | 4,352 samples | 90.7 ms |
+| 96 kHz | 8,704 samples | 90.7 ms |
+
+Your host handles delay compensation. You can switch during playback, but a faint artifact or timing change may be audible, especially when switching off. For a clean take, switch while playback is stopped.
+
+Steep low cuts and narrow filters can introduce pre-ringing. If you hear a soft sound just before a drum hit, try a gentler slope, reduce Q or turn Lin Phase off.
 
 ## Bands and filters
 

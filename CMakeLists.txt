@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(RookEQ VERSION 1.2.0 LANGUAGES C CXX)
+project(RookEQ VERSION 1.3.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -72,7 +72,7 @@ target_compile_definitions(RookEQ PUBLIC
     JUCE_VST3_CAN_REPLACE_VST2=0
     ROOKEQ_ENABLE_LOGGING=1)
 target_link_libraries(RookEQ
-    PRIVATE juce::juce_audio_utils
+    PRIVATE juce::juce_audio_utils juce::juce_dsp
     PUBLIC juce::juce_recommended_config_flags
            juce::juce_recommended_lto_flags
            juce::juce_recommended_warning_flags)
@@ -81,7 +81,8 @@ include(cmake/DiagnosticBuild.cmake)
 if(BUILD_TESTING)
     rook_check(processor tools/dsptest/processor_checks.cpp tools/dsptest/diagnostics_checks.cpp)
     rook_check(editor tools/dsptest/editor_checks.cpp)
-    foreach(check IN ITEMS processor editor)
+    rook_check(linearphase tools/dsptest/linear_phase_checks.cpp)
+    foreach(check IN ITEMS processor editor linearphase)
         target_link_libraries(${check} PRIVATE RookEQ juce::juce_audio_utils)
         target_compile_definitions(${check} PRIVATE JUCE_STANDALONE_APPLICATION=1)
         if(MSVC)

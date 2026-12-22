@@ -198,6 +198,7 @@ private:
         IconButton() : juce::Button ({}) {}
         rookeq::Icon icon = rookeq::Icon::power;
         juce::String text;
+        float labelHeight = 10.5f;
         ConsoleEdge consoleEdge = ConsoleEdge::none;
         float feedbackAlpha = 0.0f;
         void paintButton (juce::Graphics&, bool isMouseOverButton, bool isButtonDown) override;
@@ -523,6 +524,8 @@ private:
     juce::Path crestPath;
 
     IconButton bypass;
+    IconButton linearPhase;
+    std::unique_ptr<ButtonAttach> linearPhaseAtt;
     IconButton resetButton;
     IconGlyphButton undoButton, redoButton;
     IconButton comparisonAButton, copyComparisonButton, comparisonBButton;
