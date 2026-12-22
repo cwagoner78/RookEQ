@@ -24,8 +24,8 @@ Follow the [Rook EQ roadmap at Red Rook Audio](https://redrookaudio.com/plugins/
 
 | Feature | Status |
 |---|---|
-| **Output Saturation** adds harmonic color and warmth to the processed signal. | Planned |
 | **Band Visibility** dims unused band numbers to make active bands easier to identify. | Planned |
+| **Output Saturation** adds harmonic color and warmth to the processed signal. | Planned |
 | **Multichannel bus support** for 5.1, 7.1 and immersive channel layouts used in Dolby Atmos workflows. | Planned |
 | **macOS support** for running Rook EQ on Mac. | Planned |
 
