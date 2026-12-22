@@ -1,6 +1,6 @@
 # Rook EQ
 
-**Free 12-band dynamic equalizer for Windows** · VST3 x64 · v1.1.1 · [Clint Wagoner](https://clintwagoner.com/tools.html)
+**Free 12-band dynamic equalizer for Windows** · VST3 x64 · v1.2.0 · [Clint Wagoner](https://clintwagoner.com/tools.html)
 
 [Download](#download) · [What's next](#whats-next) · [Quick start](docs/user-guide.md) · [Engineering notes](docs/engineering.md) · [Build and test](#build-and-test) · [Support](SUPPORT.md)
 
@@ -31,9 +31,9 @@ Have an idea for Rook EQ? [Suggest a feature](https://github.com/cwagoner78/Rook
 
 ## Download
 
-Download Rook EQ 1.1.1 for Windows directly from GitHub. Choose one of the two options below.
+Download Rook EQ 1.2.0 for Windows directly from GitHub. Choose one of the two options below.
 
-[![Download the Windows installer](assets/windows-installer.svg)](https://github.com/cwagoner78/RookEQ/releases/download/v1.1.1/RookEQ-1.1.1-unsigned-win64.exe) [![Download the manual VST3 ZIP](assets/manual-vst3.svg)](https://github.com/cwagoner78/RookEQ/releases/download/v1.1.1/RookEQ-1.1.1-win64-vst3.zip)
+[![Download the Windows installer](assets/windows-installer.svg)](https://github.com/cwagoner78/RookEQ/releases/download/v1.2.0/RookEQ-1.2.0-unsigned-win64.exe) [![Download the manual VST3 ZIP](assets/manual-vst3.svg)](https://github.com/cwagoner78/RookEQ/releases/download/v1.2.0/RookEQ-1.2.0-win64-vst3.zip)
 
 You can also [download the same files on Gumroad](https://cwagoner78.gumroad.com/l/rook-eq). Enter $0 to download for free, or leave an optional payment to support the project.
 
@@ -65,6 +65,10 @@ To run just the standalone checks without JUCE, configure a separate build with 
 - [Tests](tools/dsptest/) cover the signal path, state recall and editor. The design sweep tracks known response deviations separately and fails if the expected counts change.
 
 ## Release notes
+
+**[1.2.0](https://github.com/cwagoner78/RookEQ/releases/tag/v1.2.0) · December 2026**
+
+This maintenance update simplifies the code behind the filters and editor. It keeps the same VST3 identity and parameters so existing projects can load the update in place. In offline tests, 1.2.0 restored all 159 parameters and matched the output of 1.1.1 across 146 renders at 44.1, 48 and 96 kHz.
 
 **1.1.1 · November 2026**
 

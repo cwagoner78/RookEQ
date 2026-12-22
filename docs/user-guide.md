@@ -1,10 +1,10 @@
 # Rook EQ quick start and controls
 
-This guide covers Rook EQ 1.1.1 for Windows VST3.
+This guide covers Rook EQ 1.2.0 for Windows VST3.
 
 ## Getting started
 
-Rook EQ runs in a 64-bit Windows DAW that supports VST3 plugins. [Download the installer or manual VST3 ZIP](https://cwagoner78.gumroad.com/l/rook-eq). Follow the included README, then rescan your DAW's plugin list.
+Rook EQ runs in a 64-bit Windows DAW that supports VST3 plugins. Download the installer or manual VST3 ZIP from [GitHub](https://github.com/cwagoner78/RookEQ/releases/tag/v1.2.0) or [Gumroad](https://cwagoner78.gumroad.com/l/rook-eq). Follow the included README, then rescan your DAW's plugin list.
 
 1. Insert Rook EQ on an audio track or bus.
 2. Play the section you want to work on.
