@@ -27,6 +27,7 @@ These features are in development or planned for future releases.
 | **Output Saturation** — Add harmonic color and warmth to the processed signal. | Planned |
 | **Band Visibility** — Dim unused band numbers to make active bands easier to identify. | Planned |
 | **Multichannel bus support** for 5.1, 7.1 and immersive channel layouts used in Dolby Atmos workflows. | Planned |
+| **macOS support** for running Rook EQ on Mac. | Planned |
 
 Have an idea for Rook EQ? [Suggest a feature](https://github.com/cwagoner78/RookEQ/issues/new?template=feature_request.yml).
 
