@@ -1,8 +1,8 @@
 # Support
 
-Rook EQ 1.3.0 is free for Windows, 64-bit VST3.
+Rook EQ 1.3.1 is free for Windows, 64-bit VST3.
 
-Download from [GitHub](https://github.com/cwagoner78/RookEQ/releases/tag/v1.3.0) or [Gumroad](https://cwagoner78.gumroad.com/l/rook-eq). Choose the installer or manual VST3 ZIP and follow its README. The installer is unsigned.
+Download the signed installer from [GitHub](https://github.com/cwagoner78/RookEQ/releases/tag/v1.3.1) or [Gumroad](https://cwagoner78.gumroad.com/l/rook-eq). To verify the publisher, open the installer’s **Properties > Digital Signatures**, select **Clint Wagoner** and choose **Details**.
 
 Contact [Clint Wagoner](https://clintwagoner.com/). Support and fixes are offered as time allows.
 

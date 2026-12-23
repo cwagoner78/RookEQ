@@ -1,6 +1,6 @@
 # Rook EQ
 
-**Free 12-band dynamic equalizer for Windows** · VST3 x64 · v1.3.0 · [Clint Wagoner](https://clintwagoner.com/tools.html)
+**Free 12-band dynamic equalizer for Windows** · VST3 x64 · v1.3.1 · [Clint Wagoner](https://clintwagoner.com/tools.html)
 
 [Download](#download) · [What's next](#whats-next) · [Quick start](docs/user-guide.md) · [Engineering notes](docs/engineering.md) · [Build and test](#build-and-test) · [Support](SUPPORT.md)
 
@@ -33,13 +33,13 @@ Have an idea for Rook EQ? [Suggest a feature](https://github.com/cwagoner78/Rook
 
 ## Download
 
-Download Rook EQ 1.3.0 for Windows directly from GitHub. Choose one of the two options below.
+Download the signed Rook EQ 1.3.1 installer for 64-bit Windows.
 
-[![Download the Windows installer](assets/windows-installer.svg)](https://github.com/cwagoner78/RookEQ/releases/download/v1.3.0/RookEQ-1.3.0-unsigned-win64.exe) [![Download the manual VST3 ZIP](assets/manual-vst3.svg)](https://github.com/cwagoner78/RookEQ/releases/download/v1.3.0/RookEQ-1.3.0-win64-vst3.zip)
+[![Download the signed Windows installer](assets/windows-installer.svg)](https://github.com/cwagoner78/RookEQ/releases/download/v1.3.1/RookEQ-1.3.1-win64.exe)
 
-You can also [download the same files on Gumroad](https://cwagoner78.gumroad.com/l/rook-eq). Enter $0 to download for free, or leave an optional payment to support the project.
+Close your audio applications and run the installer. Keep the suggested VST3 folder or click **Browse** to choose a folder your DAW scans. When updating, use the existing folder to avoid duplicate copies.
 
-The installer is unsigned. See the included README for Windows security prompts and installation instructions. The ZIP contains a single VST3 file to copy into your VST3 folder.
+The [same installer is available on Gumroad](https://cwagoner78.gumroad.com/l/rook-eq). Enter $0 to download for free, or leave an optional payment to support the project.
 
 The released plugin is free for personal and commercial audio work. The [source terms](LICENSE.md) cover building, modifying and reusing the code.
 
@@ -68,6 +68,10 @@ To run just the standalone checks without JUCE, configure a separate build with 
 - [Tests](tools/dsptest/) cover the signal path, state recall and editor. The design sweep tracks known response deviations separately and fails if the expected counts change.
 
 ## Release notes
+
+**[1.3.1](https://github.com/cwagoner78/RookEQ/releases/tag/v1.3.1) · December 2026**
+
+The Windows installer and VST3 are now digitally signed by Clint Wagoner. Processing, Linear Phase and project recall are unchanged from 1.3.0.
 
 **[1.3.0](https://github.com/cwagoner78/RookEQ/releases/tag/v1.3.0) · December 2026**
 
