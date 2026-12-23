@@ -4,9 +4,9 @@
 
 [Download](#download) · [What's next](#whats-next) · [Quick start](docs/user-guide.md) · [Engineering notes](docs/engineering.md) · [Build and test](#build-and-test) · [Support](SUPPORT.md)
 
-![Rook EQ in the Gauge theme showing two bands over the spectrum and the controls for the selected band](assets/rook-eq-interface.png)
+![Rook EQ with Lin Phase on, a 180 Hz boost and a dynamic cut at 3.8 kHz](assets/rook-eq-interface.png)
 
-*Gauge interface from an earlier build. The settings and meter levels are illustrative.*
+*Rook EQ 1.3.1 in the Gauge theme. The two curves at 3.8 kHz show the current and maximum cut.*
 
 ## Features
 
