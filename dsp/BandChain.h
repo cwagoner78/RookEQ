@@ -123,9 +123,6 @@ public:
             s.dynKneeDb      = t.dynKneeDb;
             s.dynExternalSidechain = t.dynExternalSidechain;
 
-            if (s.dynOn && ! dynWasOn)
-                dynamics[b].reset (s.dynThresholdDb);
-
             if (shapeSwitch)
             {
                 onOffOnly[b] = canActStructurally && ! orderSwitch && s.shape == t.shape
@@ -174,6 +171,8 @@ public:
 
             if (dynActive)
             {
+                if (! detectorEverBuilt[b])
+                    dynamics[b].reset (s.dynThresholdDb);
                 if (! detectorEverBuilt[b] || detectorShape[b] != s.shape)
                 {
                     for (auto& chan : detectorState)
@@ -194,6 +193,7 @@ public:
             }
             else
             {
+                detectorEverBuilt[b] = false;
                 dynamicOffsetDb[b].store (0.0, std::memory_order_relaxed);
                 envelopeDb[b].store (-180.0, std::memory_order_relaxed);
             }

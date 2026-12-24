@@ -84,7 +84,25 @@ namespace
     constexpr double kTagGap = rookeq::curve::kTagGapPx;
 
     constexpr int kMinW = 1040, kMinH = 560, kMaxW = 2600, kMaxH = 1600;
+    constexpr int kGridTop = 41, kGridGap = 3, kGridRow = 35;
+    constexpr int kBandColumns = 6, kFilterColumns = 4;
+    constexpr int gridWidth (int columns, int cell)
+    {
+        return columns * cell + (columns - 1) * kGridGap;
+    }
     constexpr std::array<int, 6> kInterfaceScales { 75, 100, 125, 150, 175, 200 };
+
+    juce::Colour activeText (const rookeq::Theme& theme)
+    {
+        return theme.accent.interpolatedWith (juce::Colours::white, 0.48f);
+    }
+
+    void buttonFeedback (juce::Graphics& g, juce::Rectangle<float> bounds, bool hover, bool down)
+    {
+        if (! hover && ! down) return;
+        g.setColour (juce::Colours::white.withAlpha (down ? 0.10f : 0.045f));
+        g.fillRoundedRectangle (bounds, 3.0f);
+    }
 
     int normaliseInterfaceScale (int requested) noexcept
     {
@@ -96,23 +114,7 @@ namespace
     }
     constexpr int kGainBoxW = 54, kGainBoxH = 17;
     constexpr int kRailGroupW = 101;
-    constexpr int kRailMeterScaleW = 18;
-    constexpr int kRailPeakH = 14;
     constexpr int kRailW = kRailGroupW * 2;
-
-    inline juce::Rectangle<int> meterScaleCol (juce::Rectangle<int> area)
-    {
-        return area.translated (-(kRailMeterScaleW + 2), 0).withWidth (kRailMeterScaleW);
-    }
-    inline juce::Rectangle<int> meterPeakRow (juce::Rectangle<int> area)
-    {
-        return { area.getX() - kRailMeterScaleW, area.getY() - kRailPeakH,
-                 area.getWidth() + 2 * kRailMeterScaleW, kRailPeakH };
-    }
-    inline juce::Rectangle<int> meterPaintBounds (juce::Rectangle<int> area)
-    {
-        return area.getUnion (meterScaleCol (area)).getUnion (meterPeakRow (area));
-    }
 
     constexpr int kCurveChromePx = kRailW + 2 * 2;
     static_assert (2 * (kMaxW - kCurveChromePx) * 10 < (1 << rookeq::spectrum::kMinOrder) * 74,
@@ -128,7 +130,6 @@ namespace
     constexpr float kMeterFloorDb = float (rookeq::curve::kMeterFloorDb);
     constexpr float kMeterFallDbPerSecond = 45.0f;
     constexpr float kMeterFallPerTick = kMeterFallDbPerSecond / float (kTimerHz);
-    constexpr int kMeterHoldTicks = ticksFor (1.2);
 
     const double kFadeInStep  = rookeq::curve::fadeStepPerTick (rookeq::curve::kFadeInSeconds,
                                                                 double (kTimerHz));
@@ -180,6 +181,9 @@ namespace
 RookEQEditor::RookEQEditor (RookEQProcessor& p)
     : RookEQEditor (p, themePreferenceSettingsFile())
 {
+   #if JUCE_WINDOWS
+    updates = &p.updateChecker();
+   #endif
 }
 
 RookEQEditor::RookEQEditor (RookEQProcessor& p, const juce::File& preferences)
@@ -197,12 +201,23 @@ RookEQEditor::RookEQEditor (RookEQProcessor& p, const juce::File& preferences)
     addAndMakeVisible (bypass);
     bypassAtt = std::make_unique<ButtonAttach> (s, "bypass", bypass);
 
-    linearPhase.text = "Lin Phase";
-    linearPhase.labelHeight = 16.0f;
+    linearPhase.text = "LIN PHASE";
+    linearPhase.labelHeight = 12.0f;
     linearPhase.setClickingTogglesState (true);
     linearPhase.setTooltip ("Off adds no latency. Linear phase adds delay. Your host may briefly interrupt playback when switching.");
-    addAndMakeVisible (linearPhase);
     linearPhaseAtt = std::make_unique<ButtonAttach> (s, "linearPhase", linearPhase);
+
+    saturationStyle.addItemList (s.getParameter ("saturationStyle")->getAllValueStrings(), 1);
+    saturationStyle.setTooltip ("Round adds body. Warm fills out the low mids. Edge adds midrange definition. Active styles add 78 samples of delay.");
+    saturationStyleAtt = std::make_unique<ComboAttach> (s, "saturationStyle", saturationStyle);
+    saturationDrive.setSliderStyle (juce::Slider::RotaryHorizontalVerticalDrag);
+    saturationDrive.getProperties().set ("rk_compactDyn", true);
+    saturationDrive.setTextBoxStyle (juce::Slider::TextBoxRight, false, 62, 22);
+    saturationDrive.setTooltip ("Drive and blend a filtered copy before output trim. At 0 dB the signal stays clean. Off removes the added delay.");
+    saturationDrive.setDoubleClickReturnValue (true, 0.0);
+    saturationDrive.onDragStart = [this] { globalDragParam[2] = "saturationDrive"; };
+    saturationDrive.onDragEnd = [this] { globalDragParam[2].clear(); };
+    saturationDriveAtt = std::make_unique<SliderAttach> (s, "saturationDrive", saturationDrive);
 
     {
         static const char* const kModeText[3] = { "LR", "M", "S" };
@@ -376,11 +391,15 @@ RookEQEditor::RookEQEditor (RookEQProcessor& p, const juce::File& preferences)
 
     addChildComponent (analyzerPanel);
 
+    updateLink.setButtonText ("Update available");
+    updateLink.setTitle ("View the latest Rook EQ release");
+    updateLink.setURL (rookeq::UpdateChecker::releasePage());
+    updateLink.setFont (rookeq::bodyFont (12.0f), false);
+
     settingsButton.icon = rookeq::Icon::settings;
     settingsButton.setClickingTogglesState (false);
     settingsButton.setTooltip ("Settings");
     settingsButton.onClick = [this] { showSettingsMenu(); };
-    addAndMakeVisible (settingsButton);
 
     previousPresetButton.icon = rookeq::Icon::arrowLeft;
     previousPresetButton.consoleEdge = IconButton::ConsoleEdge::left;
@@ -464,8 +483,8 @@ RookEQEditor::RookEQEditor (RookEQProcessor& p, const juce::File& preferences)
         sl.setDoubleClickReturnValue (true, 0.0);
         sl.setSliderSnapsToMousePosition (false);
         sl.addMouseListener (&meterClickListener, false);
-        sl.onDragStart = [this, rail, paramId] { railDragParam[(size_t) rail] = paramId; };
-        sl.onDragEnd   = [this, rail]          { railDragParam[(size_t) rail].clear(); };
+        sl.onDragStart = [this, rail, paramId] { globalDragParam[(size_t) rail] = paramId; };
+        sl.onDragEnd   = [this, rail]          { globalDragParam[(size_t) rail].clear(); };
         addAndMakeVisible (sl);
     };
     setupGain (inGain, inLabel, "In", 0, "ingain", "Input trim");
@@ -701,9 +720,14 @@ RookEQEditor::RookEQEditor (RookEQProcessor& p, const juce::File& preferences)
         panel.freq.setExplicitFocusOrder (9);
         panel.gain.setExplicitFocusOrder (10);
         panel.q.setExplicitFocusOrder (11);
-        panel.slopeBox.setExplicitFocusOrder (12);
-        panel.modeBox.setExplicitFocusOrder (13);
-        panel.deleteBtn.setExplicitFocusOrder (14);
+        panel.modeBox.setExplicitFocusOrder (12);
+        panel.slopeBox.setExplicitFocusOrder (13);
+        saturationStyle.setExplicitFocusOrder (14);
+        saturationDrive.setExplicitFocusOrder (15);
+        linearPhase.setExplicitFocusOrder (16);
+        bypass.setExplicitFocusOrder (17);
+        resetButton.setExplicitFocusOrder (18);
+        settingsButton.setExplicitFocusOrder (19);
 
         auto setupPanelCaption = [this] (juce::Label& lab, const juce::String& text)
         {
@@ -728,7 +752,16 @@ RookEQEditor::RookEQEditor (RookEQProcessor& p, const juce::File& preferences)
             rebuildDisplayDesigns();
             updateHandlePositions();
         };
-        panel.addAndMakeVisible (panel.deleteBtn);
+        panel.deleteBtn.getProperties().set ("rk_bandPower", true);
+        bandOverview.addAndMakeVisible (panel.deleteBtn);
+        panel.addAndMakeVisible (saturationStyle);
+        panel.addAndMakeVisible (saturationDrive);
+        panel.addAndMakeVisible (linearPhase);
+        panel.addAndMakeVisible (settingsButton);
+        panel.addChildComponent (updateLink);
+        bypass.text = "BYPASS";
+        resetButton.text = "RESET";
+        bypass.labelHeight = resetButton.labelHeight = 12.0f;
         panel.addAndMakeVisible (bypass);
         panel.addAndMakeVisible (resetButton);
 
@@ -755,9 +788,6 @@ RookEQEditor::RookEQEditor (RookEQProcessor& p, const juce::File& preferences)
     hint.setInterceptsMouseClicks (false, false);
     addChildComponent (hint);
     addMouseListener (&hintListener, true);
-
-    buildStamp = "build " + rookeq::Diagnostics::sessionHeader()
-        .fromFirstOccurrenceOf ("build=", false, false).substring (0, 12);
 
     setResizable (true, true);
     interfaceScalePercent = normaliseInterfaceScale (processorRef.editorScalePercent.load());
@@ -829,6 +859,7 @@ RookEQEditor::RookEQEditor (RookEQProcessor& p, const juce::File& preferences)
 
     const std::pair<juce::Component*, const char*> names[] = {
         { &linearPhase, "Linear phase EQ" },
+        { &saturationStyle, "Output saturation" }, { &saturationDrive, "Saturation drive in dB" },
         { &bypass, "Bypass" }, { &settingsButton, "Settings" }, { &presetBtn, "Preset menu" },
         { &previousPresetButton, "Previous preset" }, { &nextPresetButton, "Next preset" },
         { &undoButton, "Undo" }, { &redoButton, "Redo" }, { &resetButton, "Reset all parameters" },
@@ -935,14 +966,17 @@ void RookEQEditor::GlyphButton::paintButton (juce::Graphics& g, bool isMouseOver
     const auto* look = dynamic_cast<rookeq::RookEQLookAndFeel*> (&getLookAndFeel());
     if (look != nullptr && shortLabel.isNotEmpty())
     {
-        rookeq::gauge::well (g, getLocalBounds().toFloat().reduced (0.5f), look->palette(), getToggleState());
+        const auto bounds = getLocalBounds().toFloat().reduced (0.5f);
+        const auto& th = look->palette();
+        rookeq::gauge::well (g, bounds, th, getToggleState());
+        if (isEnabled()) buttonFeedback (g, bounds, isMouseOverButton, isButtonDown);
         auto glyph = rookeq::shapeGlyph (shape);
         glyph.applyTransform (juce::AffineTransform::fromTargetPoints (
-            0, 0, 7, 2, 24, 0, float (getWidth() - 7), 2, 0, 24, 7, 16));
-        g.setColour ((getToggleState() ? look->palette().accent : look->palette().text));
+            0, 0, 7, 4, 24, 0, float (getWidth() - 7), 4, 0, 24, 7, 18));
+        g.setColour ((getToggleState() ? activeText (th) : th.text).withMultipliedAlpha (isEnabled() ? 1.0f : 0.45f));
         g.strokePath (glyph, juce::PathStrokeType (1.1f));
-        g.setFont (rookeq::bodyFont (8.5f));
-        g.drawText (shortLabel, 0, 17, getWidth(), 9, juce::Justification::centred);
+        g.setFont (rookeq::bodyFont (11.0f));
+        g.drawText (shortLabel, 0, 18, getWidth(), 13, juce::Justification::centred);
         return;
     }
     getLookAndFeel().drawButtonBackground (g, *this, findColour (juce::TextButton::buttonColourId),
@@ -973,6 +1007,7 @@ void RookEQEditor::PresetButton::paintButton (juce::Graphics& g, bool isMouseOve
     if (look != nullptr)
     {
         rookeq::gauge::well (g, getLocalBounds().toFloat(), look->palette());
+        if (isEnabled()) buttonFeedback (g, getLocalBounds().toFloat(), isMouseOverButton, isButtonDown);
         g.setFont (rookeq::bodyFont (17.0f));
         g.setColour (juce::Colour (0xffc7cbcf));
         g.drawText ((name.isEmpty() ? juce::String ("Default") : name) + (modified ? " *" : ""),
@@ -1011,14 +1046,15 @@ void RookEQEditor::IconGlyphButton::paintButton (juce::Graphics& g, bool isMouse
     if (look != nullptr && bool (getProperties()["rk_bandPower"]))
     {
         rookeq::gauge::well (g, getLocalBounds().toFloat(), look->palette());
+        if (isEnabled()) buttonFeedback (g, getLocalBounds().toFloat(), isMouseOverButton, isButtonDown);
         if (getToggleState())
         {
             g.setColour (look->palette().accent);
             g.drawRoundedRectangle (getLocalBounds().toFloat().reduced (0.5f), 3.0f, 0.9f);
         }
-        g.setColour ((getToggleState() ? look->palette().accent : look->palette().textDim));
+        g.setColour (getToggleState() ? activeText (look->palette()) : look->palette().textDim);
         g.setFont (rookeq::bodyFont (17.0f));
-        g.drawText (getToggleState() ? "ON" : "OFF", getLocalBounds(), juce::Justification::centred);
+        g.drawText (! isEnabled() ? "--" : getToggleState() ? "ON" : "OFF", getLocalBounds(), juce::Justification::centred);
         return;
     }
     const bool on = getToggleState();
@@ -1102,8 +1138,9 @@ void RookEQEditor::IconButton::paintButton (juce::Graphics& g, bool isMouseOverB
             rookeq::gauge::well (g, b.reduced (5), look->palette(), true);
             g.endTransparencyLayer();
         }
+        if (isEnabled()) buttonFeedback (g, b, isMouseOverButton, isButtonDown);
         const auto colour = juce::Colour (0xffbfc4c9).interpolatedWith (
-                                look->palette().accent, getToggleState() ? 1.0f : feedbackAlpha)
+                                activeText (look->palette()), getToggleState() ? 1.0f : feedbackAlpha)
                                 .withMultipliedAlpha (isEnabled() ? 1.0f : 0.22f);
         g.setColour (colour);
         if (text.isNotEmpty())
@@ -1388,6 +1425,7 @@ void RookEQEditor::applyTheme()
 {
     const auto& th = theme();
     lookAndFeel.setTheme (th);
+    updateLink.setColour (juce::HyperlinkButton::textColourId, th.text);
     for (auto* sl : { &panel.freq, &panel.gain, &panel.q })
         sl->setTextBoxStyle (juce::Slider::TextBoxBelow,
                              false, 72, 25);
@@ -1435,7 +1473,7 @@ void RookEQEditor::applyTheme()
     panel.deleteBtn.setColour (juce::TextButton::buttonOnColourId, th.accent);
     panel.deleteBtn.setColour (juce::TextButton::textColourOffId, th.text);
     panel.deleteBtn.setColour (juce::TextButton::textColourOnId, th.onAccent);
-    for (auto* c : { &themeBox, &scaleBox, &rangeBox, &panel.modeBox, &panel.slopeBox,
+    for (auto* c : { &themeBox, &scaleBox, &rangeBox, &saturationStyle, &panel.modeBox, &panel.slopeBox,
                      &analyzerSource, &analyzerBlock, &analyzerSmooth,
                      &analyzerSpeed, &analyzerHoldTime })
     {
@@ -1477,7 +1515,7 @@ RookEQEditor::~RookEQEditor()
     }
     endFieldGesture (tagDrag);
     endFieldGesture (panelDrag);
-    endRailFieldGesture();
+    endGlobalFieldGestures();
 
     processorRef.auditionBand.store (-1, std::memory_order_relaxed);
     listenReleased();
@@ -1606,7 +1644,7 @@ void RookEQEditor::HintPopup::paint (juce::Graphics& g)
 juce::File RookEQEditor::presetDirectory()
 {
     auto dir = juce::File::getSpecialLocation (juce::File::userDocumentsDirectory)
-                   .getChildFile ("Red Rook").getChildFile ("Rook EQ").getChildFile ("Presets");
+                   .getChildFile ("Red Rook").getChildFile (rookeq::Diagnostics::dataFolder()).getChildFile ("Presets");
     dir.createDirectory();
     return dir;
 }
@@ -1620,11 +1658,6 @@ juce::PropertiesFile::Options RookEQEditor::recentPresetOptions()
     options.osxLibrarySubFolder = "Application Support/Red Rook";
     options.millisecondsBeforeSaving = -1;
     return options;
-}
-
-juce::File RookEQEditor::recentPresetSettingsFile()
-{
-    return recentPresetOptions().getDefaultFile();
 }
 
 juce::File RookEQEditor::themePreferenceSettingsFile()
@@ -1734,7 +1767,7 @@ bool RookEQEditor::rememberRecentPreset (const juce::File& preset,
 
 void RookEQEditor::showPresetMenu()
 {
-    auto recent = readRecentPresets (recentPresetSettingsFile());
+    auto recent = readRecentPresets (recentPresetSettings);
     juce::PopupMenu menu;
     menu.setLookAndFeel (&lookAndFeel);
     juce::Component::SafePointer<RookEQEditor> safeThis (this);
@@ -1760,10 +1793,11 @@ void RookEQEditor::showPresetMenu()
             safeThis->loadPreset();
     });
     menu.addSeparator();
-    menu.addItem ("Save", currentPresetFile != juce::File{}, false, [safeThis]
+    const auto destination = processorRef.presetFile();
+    menu.addItem ("Save", destination != juce::File{}, false, [safeThis, destination]
     {
-        if (safeThis != nullptr)
-            safeThis->writePresetFile (safeThis->currentPresetFile);
+        if (safeThis != nullptr && safeThis->processorRef.presetFile() == destination)
+            safeThis->writePresetFile (destination);
     });
     menu.addItem ("Save As...", [safeThis]
     {
@@ -1775,18 +1809,19 @@ void RookEQEditor::showPresetMenu()
 
 void RookEQEditor::browsePreset (int direction)
 {
-    auto recent = readRecentPresets (recentPresetSettingsFile());
+    auto recent = readRecentPresets (recentPresetSettings);
     if (recent.getNumFiles() == 0)
         return;
 
     int current = -1;
+    const auto currentPresetFile = processorRef.presetFile();
     for (int i = 0; i < recent.getNumFiles(); ++i)
         if (recent.getFile (i) == currentPresetFile)
             current = i;
 
     const int next = current < 0 ? (direction > 0 ? 0 : recent.getNumFiles() - 1)
                                  : (current + direction + recent.getNumFiles()) % recent.getNumFiles();
-    loadPresetFile (recent.getFile (next));
+    loadPresetFile (recent.getFile (next), false);
 }
 
 void RookEQEditor::reportProblem()
@@ -1798,6 +1833,34 @@ void RookEQEditor::reportProblem()
     {
         if (safe != nullptr) safe->setVisible (false);
     }));
+}
+
+void RookEQEditor::pollUpdates()
+{
+    if (updates == nullptr) return;
+    updates->poll (juce::Time::currentTimeMillis());
+    const auto version = updates->available();
+    if (version.isNotEmpty())
+        updateLink.setTooltip ("Rook EQ " + version + " is available. Close your DAW before installing.");
+    updateLink.setVisible (version.isNotEmpty());
+    if (! awaitingUpdate || updates->busy()) return;
+    awaitingUpdate = false;
+    const bool offerLink = updates->failed() || version.isNotEmpty();
+    const juce::String message = updates->failed()
+        ? juce::String ("Could not check for updates. Try again later or visit the release page.")
+        : version.isEmpty() ? juce::String ("Rook EQ " JucePlugin_VersionString " is up to date.")
+        : "Rook EQ " + version + " is available. You have " JucePlugin_VersionString ".\n\n"
+          "Save your project and close your DAW before installing.";
+    auto options = juce::MessageBoxOptions().withTitle ("Rook EQ updates")
+        .withAssociatedComponent (this).withIconType (juce::MessageBoxIconType::NoIcon)
+        .withMessage (message);
+    if (offerLink) options = options.withButton ("View release");
+    updateMessage = juce::AlertWindow::showScopedAsync (options.withButton (offerLink ? "Close" : "OK"),
+        [safe = juce::Component::SafePointer<RookEQEditor> (this), offerLink] (int choice)
+        {
+            if (safe != nullptr && offerLink && choice == 1)
+                rookeq::UpdateChecker::releasePage().launchInDefaultBrowser();
+        });
 }
 
 void RookEQEditor::showSettingsMenu()
@@ -1847,8 +1910,27 @@ void RookEQEditor::showSettingsMenu()
         if (safeThis != nullptr) safeThis->exportDiagnosticReport();
     });
    #endif
-    menu.addItem ("Rook EQ", false, false, [] {});
-    menu.addItem (buildStamp, false, false, [] {});
+    if (updates != nullptr)
+    {
+        menu.addItem (updates->busy() ? "Checking for updates..." : "Check for updates",
+                      ! updates->busy(), false, [safeThis]
+        {
+            if (safeThis == nullptr) return;
+            safeThis->awaitingUpdate = true;
+            safeThis->updates->checkNow();
+        });
+        const bool weekly = updates->weekly();
+        menu.addItem ("Check for updates weekly", true, weekly, [safeThis, weekly]
+        {
+            if (safeThis == nullptr || safeThis->updates->setWeekly (! weekly)) return;
+            safeThis->updateMessage = juce::AlertWindow::showScopedAsync (juce::MessageBoxOptions()
+                .withTitle ("Rook EQ updates").withAssociatedComponent (safeThis.getComponent())
+                .withMessage ("Could not save the weekly update setting. Please try again.")
+                .withButton ("OK"), nullptr);
+        });
+        menu.addSeparator();
+    }
+    menu.addItem (JucePlugin_Name " v" JucePlugin_VersionString, false, false, [] {});
     menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&settingsButton));
 }
 
@@ -1940,7 +2022,7 @@ bool RookEQEditor::writePresetFile (const juce::File& f)
         return false;
 
     const auto previousReference = processorRef.presetReferenceSnapshot();
-    processorRef.markPresetReference (f.getFileNameWithoutExtension());
+    processorRef.markPresetReference (f.getFileNameWithoutExtension(), f);
     refreshPresetName();
 
     juce::MemoryBlock state;
@@ -1958,8 +2040,7 @@ bool RookEQEditor::writePresetFile (const juce::File& f)
         return false;
     }
 
-    currentPresetFile = f;
-    rememberRecentPreset (f, recentPresetSettingsFile());
+    rememberRecentPreset (f, recentPresetSettings);
     return true;
 }
 
@@ -2041,12 +2122,11 @@ bool RookEQEditor::loadPresetFile (const juce::File& f, bool addToRecent)
     processorRef.analyzerHoldTime = savedAnalyzerHoldTime;
     processorRef.analyzerSource = savedAnalyzerSource;
 
-    processorRef.markPresetReference (f.getFileNameWithoutExtension());
-    currentPresetFile = f;
+    processorRef.markPresetReference (f.getFileNameWithoutExtension(), f);
     refreshPresetName();
     processorRef.endUndoableEdit();
     if (addToRecent)
-        rememberRecentPreset (f, recentPresetSettingsFile());
+        rememberRecentPreset (f, recentPresetSettings);
     return true;
 }
 
@@ -2226,6 +2306,7 @@ void RookEQEditor::timerCallback()
     {
         themePreferenceTicks = 0;
         syncThemePreference();
+        if (isShowing() && ! processorRef.isNonRealtime()) pollUpdates();
     }
     processorRef.updatePresetModifiedState();
     refreshPresetName();
@@ -2390,9 +2471,9 @@ void RookEQEditor::timerCallback()
     }
 
     if (updateMeter (inMeter, processorRef.inputLevels()))
-        repaint (meterPaintBounds (inMeterArea));
+        repaint (meterRepaintBounds (inMeterArea));
     if (updateMeter (outMeter, processorRef.outputLevels()))
-        repaint (meterPaintBounds (outMeterArea));
+        repaint (meterRepaintBounds (outMeterArea));
     const bool canUndo = processorRef.canUndo();
     const bool canRedo = processorRef.canRedo();
     undoButton.setEnabled (canUndo);
@@ -2886,13 +2967,25 @@ void RookEQEditor::drawAnalyzer (juce::Graphics& g, juce::Rectangle<int> a) cons
     }
 }
 
+juce::String RookEQEditor::MeterState::peakText() const
+{
+    if (peak <= 0.0f) return juce::String::fromUTF8 ("-\xe2\x88\x9e");
+    const int tenths = juce::roundToInt (200.0f * std::log10 (peak));
+    return (tenths > 0 ? "+" : "") + juce::String (tenths / 10.0, 1);
+}
+
 bool RookEQEditor::updateMeter (MeterState& m, rookeq::LevelProbe& probe)
 {
-    const auto before = m;
+    static_assert (kMeterHoldTicks == ticksFor (1.2));
+    bool changed = false;
+    float loudest = 0;
 
     for (int ch = 0; ch < 2; ++ch)
     {
+        const auto oldDb = m.db[ch], oldHold = m.holdDb[ch];
+        const bool wasClipped = m.clipped[ch];
         const float lin = probe.drain (ch);
+        loudest = juce::jmax (loudest, lin);
         const float db = lin > 0.0f ? juce::Decibels::gainToDecibels (lin, kMeterFloorDb)
                                     : kMeterFloorDb;
 
@@ -2911,11 +3004,15 @@ bool RookEQEditor::updateMeter (MeterState& m, rookeq::LevelProbe& probe)
         {
             m.holdDb[ch] = juce::jmax (kMeterFloorDb, m.holdDb[ch] - kMeterFallPerTick);
         }
+        changed |= oldDb != m.db[ch] || oldHold != m.holdDb[ch] || wasClipped != m.clipped[ch];
     }
 
-    return before.db[0] != m.db[0] || before.db[1] != m.db[1]
-        || before.holdDb[0] != m.holdDb[0] || before.holdDb[1] != m.holdDb[1]
-        || before.clipped[0] != m.clipped[0] || before.clipped[1] != m.clipped[1];
+    // The number follows measured samples, including quiet peaks below the bar scale.
+    m.recentPeaks[m.nextPeak] = loudest;
+    m.nextPeak = (m.nextPeak + 1) % m.recentPeaks.size();
+    const float previous = m.peak;
+    m.peak = *std::max_element (m.recentPeaks.begin(), m.recentPeaks.end());
+    return changed || m.peak != previous;
 }
 
 void RookEQEditor::drawMeter (juce::Graphics& g, juce::Rectangle<int> area,
@@ -2923,6 +3020,15 @@ void RookEQEditor::drawMeter (juce::Graphics& g, juce::Rectangle<int> area,
 {
     if (area.isEmpty())
         return;
+    auto row = meterPeakRow (area);
+    const auto units = row.removeFromRight (26);
+    g.setColour (m.peak >= 1.0f ? juce::Colour (0xffff7974) : theme().text);
+    g.setFont (m.peak > 0 ? rookeq::numericFont (14.0f) : rookeq::bodyFont (17.0f));
+    g.drawFittedText (m.peakText(), row.withTrimmedRight (3), juce::Justification::centredRight, 1);
+    g.setColour (theme().textDim);
+    g.setFont (rookeq::bodyFont (11.5f));
+    g.drawText ("dBFS", units, juce::Justification::centredLeft);
+
     const auto toY = [&] (float db)
     {
         const float divisions = rookeq::curve::meterDivisions (db);
@@ -3236,9 +3342,9 @@ void RookEQEditor::endFieldGesture (FieldGesture& field)
     field = {};
 }
 
-void RookEQEditor::endRailFieldGesture()
+void RookEQEditor::endGlobalFieldGestures()
 {
-    for (auto& id : railDragParam)
+    for (auto& id : globalDragParam)
     {
         if (id.isNotEmpty())
             if (auto* p = processorRef.state().getParameter (id))
@@ -3505,37 +3611,26 @@ void RookEQEditor::BandOverview::paint (juce::Graphics& g)
     const auto& th = owner->theme();
     g.setColour (th.accent);
     juce::GlyphArrangement heading;
-    heading.addFittedText (rookeq::numericFont (24.0f).withExtraKerningFactor (0.015f),
+    heading.addFittedText (rookeq::numericFont (21.0f).withExtraKerningFactor (0.015f),
                            owner->selectedBand < 0 ? "BANDS" : "BAND " + juce::String (owner->selectedBand + 1),
-                           0, -3, float (getWidth() - 20), 24, juce::Justification::centredLeft, 1);
+                           0, 3, float (getWidth() - 56), 26, juce::Justification::centredLeft, 1);
     juce::Path headingPath;
     heading.createPath (headingPath);
     g.fillPath (headingPath);
     g.strokePath (headingPath, juce::PathStrokeType (0.3f, juce::PathStrokeType::curved));
-    g.setColour (th.text);
-    juce::Path chevron;
-    chevron.startNewSubPath (float (getWidth() - 9), 10.0f);
-    chevron.lineTo (float (getWidth() - 5), 14.0f);
-    chevron.lineTo (float (getWidth() - 1), 10.0f);
-    g.strokePath (chevron, juce::PathStrokeType (1));
 }
 
 void RookEQEditor::BandOverview::resized()
 {
-    constexpr int columns = 6;
-    constexpr int rows = 2;
-    constexpr int gap = 2;
-    auto area = getLocalBounds().withTrimmedTop (39);
-    const int cellW = (area.getWidth() - (columns - 1) * gap) / columns;
-    const int cellH = (area.getHeight() - (rows - 1) * gap) / rows;
+    if (owner != nullptr)
+        owner->panel.deleteBtn.setBounds (getWidth() - 50, 4, 50, 25);
+    const int cellW = (getWidth() - (kBandColumns - 1) * kGridGap) / kBandColumns;
 
     for (int i = 0; i < int (buttons.size()); ++i)
     {
-        const int column = i % columns;
-        const int row = i / columns;
-        buttons[size_t (i)].setBounds (area.getX() + column * (cellW + gap),
-                                        area.getY() + row * (cellH + gap),
-                                        cellW, cellH);
+        buttons[size_t (i)].setBounds ((i % kBandColumns) * (cellW + kGridGap),
+                                        kGridTop + (i / kBandColumns) * (kGridRow + kGridGap),
+                                        cellW, kGridRow);
     }
 }
 
@@ -3548,12 +3643,9 @@ void RookEQEditor::BandOverview::BandButton::paintButton (
     const auto& th = overview->owner->theme();
     const auto bounds = getLocalBounds().toFloat().reduced (0.5f);
     rookeq::gauge::well (g, bounds, th, selected);
-    if (isMouseOverButton && occupied)
-    {
-        g.setColour (th.text.withAlpha (isButtonDown ? 0.1f : 0.035f));
-        g.fillRoundedRectangle (bounds, 3);
-    }
-    g.setColour (th.text.withMultipliedAlpha (occupied && ! bandEnabled ? 0.35f : 0.87f));
+    if (occupied) buttonFeedback (g, bounds, isMouseOverButton, isButtonDown);
+    const float opacity = ! occupied ? 0.35f : (bandEnabled ? 0.87f : 0.58f);
+    g.setColour (th.text.withMultipliedAlpha (opacity));
     g.setFont (rookeq::numericFont (15.0f));
     g.drawText (juce::String (band + 1), getLocalBounds(), juce::Justification::centred);
     if (occupied)
@@ -3566,10 +3658,17 @@ void RookEQEditor::BandOverview::BandButton::paintButton (
 
 void RookEQEditor::BandPanel::paint (juce::Graphics& g)
 {
+    const auto& th = owner->theme();
+    const int outputX = owner->saturationStyle.getX();
+    const int inner = filterLab.getRight() + filterLab.getX();
+    const int last = getWidth() - getX() - 1;
     g.setColour (juce::Colour (0xff363b3e));
-    for (float x : { 0.0f, 212.0f, 666.0f })
-        g.drawVerticalLine (juce::roundToInt (x * float (getWidth()) / 894.0f), 8, 125);
-    g.setColour (owner->theme().textDim);
+    for (int x : { 0, inner, last - inner, last })
+        g.drawVerticalLine (x, 7, 121);
+    g.setColour (th.textDim);
+    g.setFont (rookeq::bodyFont (14.0f));
+    g.drawText ("SOFT SATURATION", outputX, 0, owner->saturationDrive.getRight() - outputX, 18,
+                juce::Justification::centred);
     g.setFont (rookeq::bodyFont (11.0f));
     const char* ends[][2] = { {"20", "20k"}, {"-30", "+30"}, {"0.025", "40"} };
     int i = 0;
@@ -3581,46 +3680,49 @@ void RookEQEditor::BandPanel::paint (juce::Graphics& g)
     }
 }
 
-void RookEQEditor::BandPanel::resized()
+void RookEQEditor::BandPanel::layoutControls (int cell, int inset)
 {
-    filterLab.setText ("FILTER TYPE", juce::dontSendNotification);
+    const int bank = gridWidth (kFilterColumns, cell);
+    const int inner = bank + 2 * inset;
+    // The panel starts after Bands. Reserve the same width at the opposite end.
+    const int outputEdge = getWidth() - getX();
+    const int right = getWidth() - inset;
+    const int outputX = outputEdge + inset;
+    const int modeX = outputX - inner;
+    const int centre = outputEdge / 2;
+    const int pitch = juce::roundToInt (float (outputEdge - 2 * inner) / 3.0f);
+
     for (auto* label : { &filterLab, &freqLab, &gainLab, &qLab, &modeLab, &slopeLab })
     {
-        label->setFont (rookeq::bodyFont (11.0f));
+        label->setFont (rookeq::bodyFont (14.0f));
         label->setJustificationType (juce::Justification::centred);
     }
-    const float sx = float (getWidth()) / 894.0f;
-    const auto rect = [sx] (int x, int y, int w, int h)
-    { return juce::Rectangle<int> (juce::roundToInt (float (x) * sx), y, juce::roundToInt (float (w) * sx), h); };
-    filterLab.setBounds (rect (37, 42, 80, 17));
-    filterLab.setText ("TYPE", juce::dontSendNotification);
-    filterLab.setJustificationType (juce::Justification::centredLeft);
-    deleteBtn.getProperties().set ("rk_bandPower", true);
-    deleteBtn.setBounds (rect (37, 14, 50, 25));
+    filterLab.setBounds (inset, 0, bank, 18);
     for (int slot = 0; slot < 8; ++slot)
-        filterButtons[size_t (slot)].setBounds (rect (37 + (slot % 4) * 37, 64 + (slot / 4) * 29, 34, 27));
-    int i = 0;
+        filterButtons[size_t (slot)].setBounds (inset + (slot % kFilterColumns) * (cell + kGridGap),
+                                                kGridTop + (slot / kFilterColumns) * (kGridRow + kGridGap), cell, kGridRow);
+    int i = -1;
     for (auto pair : { std::pair<juce::Label*, juce::Slider*> { &freqLab, &freq }, { &gainLab, &gain }, { &qLab, &q } })
     {
-        const int cx = juce::roundToInt (float (288 + i * 142) * sx);
-        pair.first->setBounds (cx - 50, 0, 100, 18);
-        pair.first->setFont (rookeq::bodyFont (14.0f));
+        const int cx = centre + i * pitch;
+        pair.first->setBounds (cx - 45, 0, 90, 18);
         pair.second->setBounds (cx - 45, 16, 90, 104);
         ++i;
     }
-    modeLab.setBounds (rect (699, 25,  60, 24));
-    slopeLab.setBounds (rect (699, 65, 60, 24));
-    for (auto* label : { &modeLab, &slopeLab })
-    {
-        label->setJustificationType (juce::Justification::centredLeft);
-        label->setFont (rookeq::bodyFont (13.0f));
-    }
-    modeBox.setBounds (rect (766, 23, 122, 27));
-    slopeBox.setBounds (rect (766, 64, 122, 27));
-    owner->bypass.text = "BYPASS";
-    owner->resetButton.text = "RESET";
-    owner->bypass.setBounds (rect (754, 102, 66, 23));
-    owner->resetButton.setBounds (rect (822, 102, 66, 23));
+    modeLab.setBounds (modeX, 0, bank, 18);
+    modeBox.setBounds (modeX, 23, bank, 30);
+    slopeLab.setBounds (modeX, 65, bank, 18);
+    slopeBox.setBounds (modeX, 88, bank, 30);
+    const int driveWidth = juce::jlimit (106, 126, (right - outputX) / 2);
+    owner->saturationStyle.setBounds (outputX, 23, right - outputX - driveWidth - 8, 30);
+    owner->saturationDrive.setBounds (right - driveWidth, 18, driveWidth, 40);
+    owner->updateLink.setBounds (right - 108, 62, 108, 20);
+    juce::Rectangle<int> actions (outputX, slopeBox.getY(), right - outputX, slopeBox.getHeight());
+    owner->linearPhase.setBounds (actions.removeFromLeft (74));
+    owner->settingsButton.setBounds (actions.removeFromRight (26));
+    actions.reduce (4, 0);
+    owner->bypass.setBounds (actions.removeFromLeft ((actions.getWidth() - 4) / 2));
+    owner->resetButton.setBounds (actions.withTrimmedLeft (4));
 }
 
 void RookEQEditor::AnalyzerPanel::paint (juce::Graphics& g)
@@ -3687,7 +3789,7 @@ bool RookEQEditor::panelInUse() const
         && panel.isParentOf (f))
         return true;
 
-    if (panel.isMouseButtonDown (true))
+    if (panel.isMouseButtonDown (true) || panel.deleteBtn.isMouseButtonDown())
         return true;
 
     return shapePickerOpen || slopePickerOpen;
@@ -3815,9 +3917,10 @@ void RookEQEditor::refreshPanel()
 
     const bool haveBand = want >= 0;
     panel.active = haveBand;
-    for (juce::Component* c : std::initializer_list<juce::Component*> {
-             &panel.freq, &panel.gain, &panel.q, &panel.slopeBox, &panel.deleteBtn })
-        c->setEnabled (haveBand);
+    panel.filterLab.setEnabled (haveBand);
+    panel.freqLab.setEnabled (haveBand);
+    panel.freq.setEnabled (haveBand);
+    panel.deleteBtn.setEnabled (haveBand);
     for (auto& button : panel.filterButtons)
         button.setEnabled (haveBand);
 
@@ -3828,8 +3931,15 @@ void RookEQEditor::refreshPanel()
 
     if (! haveBand)
     {
+        for (juce::Component* c : std::initializer_list<juce::Component*> {
+                 &panel.gain, &panel.q, &panel.slopeBox, &panel.gainLab, &panel.qLab, &panel.slopeLab })
+            c->setEnabled (false);
         if (wasActive)
         {
+            panel.deleteBtn.setToggleState (false, juce::dontSendNotification);
+            panel.deleteBtn.setTooltip ("Select a band to turn it on or off");
+            for (auto& button : panel.filterButtons)
+                button.setToggleState (false, juce::dontSendNotification);
             panel.slopeBox.setSelectedId (0, juce::dontSendNotification);
             panel.shownShape = -1;
             panel.repaint();
@@ -4968,7 +5078,7 @@ void RookEQEditor::drawHandles (juce::Graphics& g, juce::Rectangle<int> a) const
             g.drawEllipse (h.x - r, h.y - r, 2.0f * r, 2.0f * r, 1.1f);
         }
 
-        g.setColour (juce::Colours::black.withAlpha (0.22f * alpha));
+        g.setColour (colour.contrasting().withAlpha (0.95f * alpha));
         g.setFont (rookeq::displayFont (float (rookeq::curve::bandNumberFontPx (i + 1))));
         g.drawText (juce::String (i + 1),
                     juce::Rectangle<float> (h.x - r, h.y - r, 2.0f * r, 2.0f * r),
@@ -5253,7 +5363,8 @@ void RookEQEditor::paintConsole (juce::Graphics& g)
     g.drawText ("EQ", 174, 16, 55, 30, juce::Justification::centredLeft);
     g.setColour (juce::Colour (0xff8d9298));
     g.setFont (rookeq::bodyFont (10.0f).withExtraKerningFactor (0.4f));
-    g.drawFittedText ("SOUND WITH\nINTENTION", taglineArea, juce::Justification::centredRight, 2);
+    if (! taglineArea.isEmpty())
+        g.drawFittedText ("SOUND WITH\nINTENTION", taglineArea, juce::Justification::centredRight, 2);
     g.setColour (juce::Colour (0xffb4bac0));
     g.setFont (rookeq::bodyFont (12.0f));
     g.drawText ("v" JucePlugin_VersionString, 80, 44, 155, 15, juce::Justification::centredLeft);
@@ -5282,37 +5393,42 @@ void RookEQEditor::layoutConsole()
     }
     brandBadgeArea = { 29, 14, 210, 34 };
     themeBox.setBounds ({}); scaleBox.setBounds ({});
-    const int headerShift = (w - 1180) / 2;
-    previousPresetButton.setBounds (421 + headerShift, 16, 31, 30);
-    linearPhase.setBounds (previousPresetButton.getX() - 98, 16, 84, 30);
-    presetBtn.setBounds (452 + headerShift, 16, 189, 30);
-    nextPresetButton.setBounds (641 + headerShift, 16, 32, 30);
-    undoButton.setBounds (682 + headerShift, 18, 30, 26);
-    redoButton.setBounds (712 + headerShift, 18, 30, 26);
-    comparisonAButton.setBounds (750 + headerShift, 16, 30, 30);
-    copyComparisonButton.setBounds (780 + headerShift, 16, 30, 30);
-    comparisonBButton.setBounds (810 + headerShift, 16, 30, 30);
-    settingsButton.setBounds (855 + headerShift, 16, 31, 30);
+    const int left = (w - 432) / 2;
+    previousPresetButton.setBounds (left, 16, 31, 30);
+    presetBtn.setBounds (left + 31, 16, 189, 30);
+    nextPresetButton.setBounds (left + 220, 16, 32, 30);
+    undoButton.setBounds (left + 267, 18, 30, 26);
+    redoButton.setBounds (left + 297, 18, 30, 26);
+    comparisonAButton.setBounds (left + 342, 16, 30, 30);
+    copyComparisonButton.setBounds (left + 372, 16, 30, 30);
+    comparisonBButton.setBounds (left + 402, 16, 30, 30);
     taglineArea = { w - 140, 14, 114, 34 };
     for (auto& b : modeButtons) b.setVisible (false);
     monoTag.setVisible (false);
-    inLabel.setBounds (15, 79, 74, 19);
-    outLabel.setBounds (w - 89, 79, 74, 19);
-    inGain.setBounds (16, 96, 68, dashTop - 111);
-    outGain.setBounds (w - 88, 96, 68, dashTop - 111);
+    inLabel.setBounds (15, 77, 74, 17);
+    outLabel.setBounds (w - 89, 77, 74, 17);
+    inGain.setBounds (16, 110, 68, dashTop - 125);
+    outGain.setBounds (w - 88, 110, 68, dashTop - 125);
     for (auto* fader : { &inGain, &outGain })
         fader->setMouseDragSensitivity (juce::jmax (1, fader->getLookAndFeel().getSliderLayout (*fader).sliderBounds.getHeight()));
-    inMeterArea = { 22, 123, 26, dashTop - 170 };
-    outMeterArea = { w - 81, 123, 26, dashTop - 170 };
+    inMeterArea = { 22, 135, 26, dashTop - 182 };
+    outMeterArea = { w - 81, 135, 26, dashTop - 182 };
     curveArea = rookeq::gauge::plotBounds (w, h);
     analyzerLayer.setBounds (curveArea);
     curveStaticLayer.setBounds (101, 64, w - 202, dashTop - 65);
     bandOverview.setVisible (true);
-    bandOverview.setBounds (28, dashTop + 14, 208, 111);
-    panel.setBounds (266, dashTop + 6, w - 286, 132);
+    // Each side has ten grid cells and four equal margins around the centre 28%.
+    const int cell = juce::jlimit (32, 48, w / 33);
+    const int bands = gridWidth (kBandColumns, cell);
+    const int side = juce::roundToInt (0.36f * float (w));
+    const int inset = juce::jmax (7, (side - bands - gridWidth (kFilterColumns, cell) + 2) / 4);
+    bandOverview.setBounds (inset, dashTop + 6, bands, 132);
+    const int panelX = bandOverview.getRight() + inset;
+    panel.setBounds (panelX, dashTop + 6, w - panelX, 132);
+    panel.layoutControls (cell, inset);
     rangeBox.setVisible (false);
     rangeBox.setBounds (curveArea.getRight() - 92, curveArea.getY() + 4, 88, 22);
-    analyzerPanel.setBounds (juce::jmax (curveArea.getX(), settingsButton.getRight() - AnalyzerPanel::kW),
+    analyzerPanel.setBounds (curveArea.getRight() - AnalyzerPanel::kW,
                              curveArea.getY(), AnalyzerPanel::kW, AnalyzerPanel::kH);
 }
 

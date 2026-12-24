@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(RookEQ VERSION 1.3.1 LANGUAGES C CXX)
+project(RookEQ VERSION 1.4.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -51,11 +51,16 @@ target_sources(RookEQ PRIVATE
     plugin/ProblemReporter.cpp
     plugin/ProblemReportDialog.cpp
     plugin/PluginEditor.cpp
+    plugin/UpdateChecker.cpp
     plugin/Theme.cpp
     plugin/RookEQLookAndFeel.cpp
     plugin/RookEQFonts.cpp
     plugin/ShapeGlyphs.cpp
     plugin/IconGlyphs.cpp)
+
+if(WIN32)
+    target_link_libraries(RookEQ PRIVATE winhttp)
+endif()
 
 target_include_directories(RookEQ PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
 foreach(service IN ITEMS ROOKEQ_REPORT_URL ROOKEQ_UPLOAD_URL)
@@ -70,6 +75,7 @@ target_compile_definitions(RookEQ PUBLIC
     JUCE_WEB_BROWSER=0
     JUCE_USE_CURL=0
     JUCE_VST3_CAN_REPLACE_VST2=0
+    ROOKEQ_PREVIEW=0
     ROOKEQ_ENABLE_LOGGING=1)
 target_link_libraries(RookEQ
     PRIVATE juce::juce_audio_utils juce::juce_dsp
@@ -89,6 +95,7 @@ if(BUILD_TESTING)
             target_link_options(${check} PRIVATE /STACK:33554432)
         endif()
     endforeach()
+    target_link_libraries(linearphase PRIVATE juce::juce_dsp)
     target_compile_definitions(editor PRIVATE JUCE_MODAL_LOOPS_PERMITTED=1)
 
     find_program(ROOKEQ_PLUGINVAL NAMES pluginval)

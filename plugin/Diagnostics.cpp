@@ -284,11 +284,12 @@ juce::File Diagnostics::logDirectory()
         return juce::File::getCurrentWorkingDirectory().getChildFile ("build/diagnostic-fixtures");
    #if JUCE_WINDOWS
     const auto local = juce::SystemStats::getEnvironmentVariable ("LOCALAPPDATA", {});
-    if (juce::File::isAbsolutePath (local)) return juce::File (local).getChildFile ("Red Rook/Rook EQ/Diagnostics");
-    return juce::File::getSpecialLocation (juce::File::userHomeDirectory).getChildFile ("AppData/Local/Red Rook/Rook EQ/Diagnostics");
+    const auto root = juce::File::isAbsolutePath (local) ? juce::File (local)
+        : juce::File::getSpecialLocation (juce::File::userHomeDirectory).getChildFile ("AppData/Local");
    #else
-    return juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory).getChildFile ("Red Rook/Rook EQ/Diagnostics");
+    const auto root = juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory);
    #endif
+    return root.getChildFile ("Red Rook").getChildFile (dataFolder()).getChildFile ("Diagnostics");
 }
 
 juce::String Diagnostics::redact (const juce::String& text)

@@ -1,4 +1,5 @@
 #include <juce_audio_utils/juce_audio_utils.h>
+#include <juce_dsp/juce_dsp.h>
 
 #include <algorithm>
 #include <array>
@@ -43,10 +44,11 @@ struct Host
     explicit Host (int sr) : rate (sr) {}
 
     int linearDelay() const { return rate > 120000 ? 17408 : rate > 60000 ? 8704 : 4352; }
+    int colourDelay() const { return processor->state().getRawParameterValue ("saturationStyle")->load() > 0 ? 78 : 0; }
 
     void awaitMode (bool linear)
     {
-        const int expected = linear ? linearDelay() : 0;
+        const int expected = (linear ? linearDelay() : 0) + colourDelay();
         for (int i = 0; i < 100 && processor->getLatencySamples() != expected; ++i)
         {
             juce::Thread::sleep (2);
@@ -98,7 +100,7 @@ struct Host
         processor->setRateAndBufferSizeDetails (rate, 128);
         processor->prepareToPlay (rate, 128);
         latency = processor->getLatencySamples();
-        require (latency == (linear ? linearDelay() : 0), "Host latency");
+        require (latency == (linear ? linearDelay() : 0) + colourDelay(), "Host latency");
         const auto tail = processor->getTailLengthSeconds();
         require (std::isfinite (tail) && tail * rate >= latency - 1, "Reported tail shorter than latency");
     }
@@ -158,6 +160,196 @@ void stateChecks()
     expectNear (p.state().getRawParameterValue ("b1_gain")->load(), 6, 0.01, "Legacy gain recall");
 }
 
+void saturationRecall()
+{
+    Host h (48000);
+    auto& p = *h.processor;
+    const auto matches = [&] (int style, int drive)
+    {
+        return p.state().getRawParameterValue ("saturationStyle")->load() == float (style)
+            && p.state().getRawParameterValue ("saturationDrive")->load() == float (drive);
+    };
+    require (matches (0, 0) && p.getParameters().indexOf (p.state().getParameter ("linearPhase")) == 159,
+             "Legacy parameter order or saturation defaults changed");
+    h.prepare (false);
+    auto legacy = p.state().copyState();
+    for (auto id : { "saturationStyle", "saturationDrive" })
+        legacy.removeChild (legacy.getChildWithProperty ("id", id), nullptr);
+    juce::MemoryBlock data;
+    p.markPresetReference ("Clean");
+    h.set ("saturationStyle", 3);
+    h.set ("saturationDrive", 12);
+    p.updatePresetModifiedState();
+    require (p.presetModified(), "Saturation marks the preset modified");
+    p.getStateInformation (data);
+    h.set ("saturationStyle", 1);
+    p.setStateInformation (data.getData(), int (data.getSize()));
+    require (matches (3, 12) && p.getLatencySamples() == 78, "Saturation session recall");
+    p.selectComparisonSlot (RookEQProcessor::ComparisonSlot::b);
+    require (matches (0, 0), "Clean B slot");
+    p.selectComparisonSlot (RookEQProcessor::ComparisonSlot::a);
+    require (matches (3, 12), "Saturated A slot");
+    juce::AudioProcessor::copyXmlToBinary (*legacy.createXml(), data);
+    p.setStateInformation (data.getData(), int (data.getSize()));
+    require (matches (0, 0) && p.getLatencySamples() == 0, "Legacy state clears saturation");
+}
+
+void saturationSpectrum (int rate, int style, double hz)
+{
+    Host h (rate);
+    h.set ("saturationStyle", float (style));
+    h.set ("saturationDrive", 12);
+    h.prepare (false, true);
+    constexpr int n = 4096;
+    const int bin = int (std::round (hz * n / rate)) | 1;
+    const int start = rate / 2;
+    Buffer b (1, start + n + 256);
+    for (int i = 0; i < b.getNumSamples(); ++i)
+        b.setSample (0, i, float (3.9810717055 * std::sin (tau * bin * i / n)));
+    h.render (b);
+    std::array<float, 2 * n> bins {};
+    std::copy_n (b.getReadPointer (0, start + h.latency), n, bins.data());
+    juce::dsp::FFT (12).performFrequencyOnlyForwardTransform (bins.data(), true);
+    double energy = 0;
+    for (int i = 1; i <= 20000 * n / rate; ++i)
+        if (i % bin != 0) energy += double (bins[i]) * bins[i];
+    const double ratio = std::sqrt (energy) / bins[bin];
+    require (bins[bin] > 100 && ratio < 1e-4, "Boosted saturation alias exceeds -80 dBc");
+}
+
+void saturationVoicing (int style)
+{
+    Host h (48000);
+    h.set ("saturationStyle", float (style));
+    h.prepare (false);
+    constexpr int n = 8192, low = 10, mid = 171, high = 341;
+    Buffer b (2, 2 * n + h.latency);
+    for (int i = 0; i < b.getNumSamples(); ++i)
+    {
+        const double t = tau * i / n;
+        b.setSample (0, i, float (0.25118864 * std::sin (mid * t)));
+        b.setSample (1, i, float (0.67 * std::sin (low * t) + 0.2 * std::sin (high * t)));
+    }
+    Host off (48000);
+    off.prepare (false);
+    auto reference = b;
+    off.render (reference);
+    auto clean = b;
+    h.render (clean);
+    for (int c = 0; c < 2; ++c)
+        for (int i = 0; i < 2 * n; ++i)
+            require (clean.getSample (c, i + h.latency) == reference.getSample (c, i), "Zero Drive differs from Off");
+
+    h.set ("saturationDrive", 12);
+    h.render (b);
+    juce::dsp::FFT fft (13);
+    std::array<float, 2 * n> bins {};
+    std::copy_n (b.getReadPointer (0, n + h.latency), n, bins.data());
+    fft.performFrequencyOnlyForwardTransform (bins.data(), true);
+    const float second = bins[mid * 2] / bins[mid], third = bins[mid * 3] / bins[mid];
+    require (bins[mid] > 0.125f * n && bins[mid] < 0.142f * n, "Excess midrange level change");
+    if (style == 2)
+        require (second > .004f && second < .007f && third < .004f, "Warm harmonic balance");
+    else
+        require (second < .0001f && (style == 1 ? third > .002f && third < .005f
+                                                : third > .008f && third < .012f), "Round or Edge harmonic balance");
+
+    std::copy_n (b.getReadPointer (1, n + h.latency), n, bins.data());
+    fft.performFrequencyOnlyForwardTransform (bins.data(), true);
+    double energy = 0;
+    for (int offset : { -2, -1, 1, 2 })
+    {
+        const double sideband = bins[high + offset * low];
+        energy += sideband * sideband;
+    }
+    require (bins[low] > .32f * n && bins[high] > .095f * n && std::sqrt (energy) / bins[high] < .02,
+             "Bass masks or modulates the midrange");
+
+    float previous = 0;
+    for (int pass = 0; pass < 2; ++pass)
+    {
+        if (pass == 1) h.set ("saturationStyle", float (style % 3 + 1));
+        const auto tone = [] (int i) { return float (.35 * std::sin (tau * 32 * i / n)); };
+        for (int i = 0; i < n; ++i)
+            b.setSample (0, i, tone (i));
+        Buffer block (b.getArrayOfWritePointers(), 2, n);
+        h.render (block);
+        for (int i = 0; i < n; ++i)
+        {
+            const float colour = b.getSample (0, i) - tone (i - h.latency);
+            if (pass == 1) require (std::abs (colour - previous) < .002f, "Click during a live style change");
+            previous = colour;
+        }
+    }
+}
+
+void saturationTiming (int rate, bool linear)
+{
+    Host h (rate);
+    h.set ("saturationStyle", 3);
+    h.set ("saturationDrive", 12);
+    h.prepare (linear);
+    Buffer b (2, h.latency + 512);
+    b.clear();
+    b.setSample (0, 100, 0.8f);
+    h.render (b);
+    const int pos = 100 + h.latency;
+    const float peak = b.getSample (0, pos);
+    require (std::abs (peak - 0.8f) < 0.02f && peak == b.getMagnitude (0, 0, b.getNumSamples())
+             && b.getMagnitude (1, 0, b.getNumSamples()) == 0, "Coloured impulse timing or leakage");
+    h.set ("outgain", -6);
+    h.processor->reset();
+    b.clear();
+    b.setSample (0, 100, 0.8f);
+    h.render (b, false);
+    expectNear (b.getSample (0, pos), peak * std::pow (10.0, -0.3), 1e-5, "Trim follows saturation");
+    h.set ("bypass", 1);
+    h.processor->reset();
+    b.clear();
+    b.setSample (1, 100, -0.8f);
+    h.render (b);
+    for (int i = 0; i < b.getNumSamples(); ++i)
+        expectNear (b.getSample (1, i), i == pos ? -0.8 : 0, 1e-6, "Aligned dry bypass");
+}
+
+void saturationAfterSilence (bool enable)
+{
+    Host h (48000);
+    h.set ("saturationStyle", enable ? 0.0f : 1.0f);
+    h.prepare (false);
+    Buffer quiet (2, 16384);
+    quiet.clear();
+    h.render (quiet);
+    h.set ("saturationStyle", enable ? 1.0f : 0.0f);
+    h.awaitMode (false);
+    Buffer impulse (2, 256);
+    impulse.clear();
+    impulse.setSample (0, 0, 0.5f);
+    h.render (impulse);
+    for (int i = 0; i < impulse.getNumSamples(); ++i)
+        expectNear (impulse.getSample (0, i), i == h.latency ? 0.5 : 0, 1e-6,
+                    "first hit after silence must follow reported saturation latency");
+}
+
+void saturationSwitch()
+{
+    Host h (48000);
+    h.prepare (false);
+    Buffer b (2, 8192);
+    for (int style : { 1, 3, 2, 0 })
+    {
+        h.set ("saturationStyle", float (style));
+        h.set ("saturationDrive", 12);
+        h.awaitMode (false);
+        b.clear();
+        b.setSample (0, 7000, 0.8f);
+        h.render (b);
+        const float peak = b.getSample (0, 7000 + h.latency);
+        require (peak == b.getMagnitude (0, 0, b.getNumSamples())
+                 && (style == 0 ? peak == 0.8f : peak > 0.8f && peak < 0.82f), "Live saturation timing");
+    }
+}
+
 void flatAndBypass (int rate)
 {
     Host h (rate);
@@ -193,6 +385,41 @@ void flatAndBypass (int rate)
         expectNear (b.getMagnitude (0, length), 0, 1e-7, "Reset discarded delayed samples");
     }
     std::printf ("%d Hz: 0 / %d samples\n", rate, h.linearDelay());
+}
+
+void lateMuteRecall()
+{
+    Host saved (48000), restored (48000);
+    saved.set ("outgain", -72);
+    juce::MemoryBlock state;
+    saved.processor->getStateInformation (state);
+    restored.prepare (false);
+    restored.processor->setStateInformation (state.getData(), int (state.getSize()));
+    Buffer impulse (2, 128);
+    impulse.clear();
+    impulse.setSample (0, 0, 1.0f);
+    restored.render (impulse);
+    expectNear (impulse.getMagnitude (0, 0, 128), 0, 1e-7, "mute recalled after prepare must start silent");
+}
+
+void resetAfterRecall()
+{
+    Host early (48000), late (48000);
+    early.band (Shape::lowCut, 0);
+    early.prepare (false);
+    juce::MemoryBlock state;
+    early.processor->getStateInformation (state);
+    late.prepare (false);
+    late.processor->setStateInformation (state.getData(), int (state.getSize()));
+    late.processor->reset();
+    Buffer x (2, 256);
+    x.clear();
+    x.setSample (0, 0, 1);
+    auto y = x;
+    early.render (x);
+    late.render (y);
+    for (int i = 0; i < x.getNumSamples(); ++i)
+        expectNear (x.getSample (0, i), y.getSample (0, i), 1e-6, "reset must retain a late-recalled filter");
 }
 
 void lateRecall()
@@ -238,12 +465,13 @@ void isolatedNonfinite()
     }
 }
 
-void hostBypass()
+void hostBypass (bool linear, bool saturated)
 {
     Host h (48000);
     h.band (Shape::bell, 12);
     h.set ("ingain", -10);
-    h.prepare (true);
+    if (saturated) h.set ("saturationStyle", 2);
+    h.prepare (linear);
     Buffer b (2, 2 * h.latency);
     b.clear();
     b.setSample (0, 5, 0.5f);
@@ -759,12 +987,17 @@ void switches (int rate, bool dynamic)
     require (worst < 2.0 && peakStep < 0.10, "Switch discontinuity");
 }
 
-void monitoring (bool detector)
+Buffer monitoring (bool detector, bool saturated = false)
 {
     Host h (48000);
     h.band (Shape::bell, 0);
     if (detector)
         h.dynamics (true);
+    if (saturated)
+    {
+        h.set ("saturationStyle", 3);
+        h.set ("saturationDrive", 12);
+    }
     h.prepare (true, false, true);
     if (detector)
         h.processor->auditionBand.store (0);
@@ -778,6 +1011,9 @@ void monitoring (bool detector)
     h.render (b);
     expectNear (b.getMagnitude (0, 0, expected), 0, 1e-5, "Monitor ahead of compensated timeline");
     require (b.getMagnitude (0, expected, 16) > 0.02f, "Monitor missing at compensated position");
+    Buffer result (2, 1024);
+    for (int ch = 0; ch < 2; ++ch) result.copyFrom (ch, 0, b, ch, expected, 1024);
+    return result;
 }
 }
 
@@ -800,12 +1036,22 @@ int main()
         }
     };
     check ("state", stateChecks);
+    check ("saturation recall", saturationRecall);
+    check ("live saturation", saturationSwitch);
+    check ("activate saturation after silence", [] { saturationAfterSilence (true); });
+    check ("deactivate saturation after silence", [] { saturationAfterSilence (false); });
+    check ("late mute recall", lateMuteRecall);
+    check ("reset after recall", resetAfterRecall);
+    for (int style : { 1, 2, 3 })
+        check ("saturation voicing", [=] { saturationVoicing (style); });
     check ("late recall", lateRecall);
     check ("idle switch", idleSwitch);
     check ("independent channels", independentChannels);
     check ("mono switching", monoSwitch);
     check ("nonfinite isolation", isolatedNonfinite);
-    check ("host bypass", hostBypass);
+    check ("host bypass", [] { hostBypass (true, false); });
+    for (bool linear : { false, true })
+        check ("saturated host bypass", [=] { hostBypass (linear, true); });
     check ("interrupted bypass", interruptedBypass);
     check ("regular dynamics toggle", [] { disableDynamics (false); });
     check ("linear dynamics toggle", [] { disableDynamics (true); });
@@ -813,6 +1059,11 @@ int main()
     {
         std::printf ("Checking %d Hz\n", rate);
         check ("latency", [=] { flatAndBypass (rate); });
+        for (int style : { 1, 2, 3 })
+            for (double hz : { 5000.0, 19000.0 })
+                check ("saturation spectrum", [=] { saturationSpectrum (rate, style, hz); });
+        for (bool linear : { false, true })
+            check ("saturation timing", [=] { saturationTiming (rate, linear); });
         check ("live bypass", [=] { liveBypass (rate); });
         check ("switch off hits", [=] { switchOffHits (rate); });
         for (double cycles : { 4.5, 8.5, 25.5 })
@@ -835,6 +1086,15 @@ int main()
             check ("shelf dynamics", [=] { dynamics (48000, shape, external); });
     check ("band listen", [] { monitoring (false); });
     check ("detector audition", [] { monitoring (true); });
+    for (bool detector : { false, true })
+        check ("clean monitors", [=]
+        {
+            const auto clean = monitoring (detector);
+            const auto coloured = monitoring (detector, true);
+            for (int ch = 0; ch < 2; ++ch)
+                for (int i = 0; i < 1024; ++i)
+                    expectNear (coloured.getSample (ch, i), clean.getSample (ch, i), 1e-6, "Monitor was saturated");
+        });
     std::printf ("%d checks, %d failures\n", checks, failures);
     return failures == 0 ? 0 : 1;
 }

@@ -215,8 +215,8 @@ private:
 class RookEQStateUndoAction final : public juce::UndoableAction
 {
 public:
-    RookEQStateUndoAction (RookEQProcessor& ownerIn, juce::MemoryBlock beforeIn,
-                           juce::MemoryBlock afterIn)
+    RookEQStateUndoAction (RookEQProcessor& ownerIn, RookEQProcessor::UndoState beforeIn,
+                           RookEQProcessor::UndoState afterIn)
         : owner (ownerIn), before (std::move (beforeIn)), after (std::move (afterIn)) {}
 
     bool perform() override
@@ -226,25 +226,25 @@ public:
             firstPerform = false;
             return true;
         }
-        owner.restoreUndoState (after);
+        owner.restoreUndoState (after, before);
         return true;
     }
 
     bool undo() override
     {
-        owner.restoreUndoState (before);
+        owner.restoreUndoState (before, after);
         return true;
     }
 
     int getSizeInUnits() override
     {
         return int (juce::jmin (size_t (std::numeric_limits<int>::max()),
-                                before.getSize() + after.getSize()));
+                                before.data.getSize() + after.data.getSize()));
     }
 
 private:
     RookEQProcessor& owner;
-    juce::MemoryBlock before, after;
+    RookEQProcessor::UndoState before, after;
     bool firstPerform = true;
 };
 
@@ -342,6 +342,12 @@ juce::AudioProcessorValueTreeState::ParameterLayout RookEQProcessor::makeLayout(
             ParameterID { p + "dynext", 1 }, n + "Dyn External Sidechain", false));
     }
     layout.add (std::make_unique<AudioParameterBool> (ParameterID { "linearPhase", 2 }, "Lin Phase", false));
+    layout.add (std::make_unique<AudioParameterChoice> (
+        ParameterID { "saturationStyle", 3 }, "Output Saturation", StringArray { "Off", "Round", "Warm", "Edge" }, 0));
+    layout.add (std::make_unique<AudioParameterFloat> (
+        ParameterID { "saturationDrive", 3 }, "Saturation Drive", NormalisableRange<float> (0, 12, 0.1f), 0.0f,
+        AudioParameterFloatAttributes().withStringFromValueFunction (
+            [] (float v, int) { return String (v, 1) + " dB"; })));
     return layout;
 }
 
@@ -375,6 +381,8 @@ RookEQProcessor::RookEQProcessor()
     bypass = apvts.getRawParameterValue ("bypass");
     bypassParam = apvts.getParameter ("bypass");
     linearPhase = apvts.getRawParameterValue ("linearPhase");
+    saturationStyle = apvts.getRawParameterValue ("saturationStyle");
+    saturationDrive = apvts.getRawParameterValue ("saturationDrive");
 
     for (auto* parameter : getParameters())
         parameter->addListener (this);
@@ -428,8 +436,8 @@ void RookEQProcessor::beginUndoableEdit (const juce::String& name)
         return;
     if (undoCaptureDepth++ == 0)
     {
-        undoBefore.reset();
-        getStateInformation (undoBefore);
+        undoBefore.preset = presetReferenceSnapshot();
+        getStateInformation (undoBefore.data);
         undoActionName = name;
     }
 }
@@ -441,17 +449,17 @@ void RookEQProcessor::endUndoableEdit()
     if (--undoCaptureDepth != 0)
         return;
 
-    juce::MemoryBlock after;
-    getStateInformation (after);
-    const bool changed = after.getSize() != undoBefore.getSize()
-        || std::memcmp (after.getData(), undoBefore.getData(), after.getSize()) != 0;
+    UndoState after;
+    after.preset = presetReferenceSnapshot();
+    getStateInformation (after.data);
+    const bool changed = after.preset.file != undoBefore.preset.file || after.data != undoBefore.data;
     if (changed)
     {
         undoHistory.beginNewTransaction (undoActionName);
         undoHistory.perform (new RookEQStateUndoAction (*this, std::move (undoBefore),
                                                         std::move (after)));
     }
-    undoBefore.reset();
+    undoBefore = {};
     undoActionName.clear();
 }
 
@@ -475,12 +483,23 @@ void RookEQProcessor::parameterValueChanged (int, float)
     presetStateChanged.store (true, std::memory_order_relaxed);
 }
 
-void RookEQProcessor::restoreUndoState (const juce::MemoryBlock& state)
+void RookEQProcessor::restoreUndoState (const UndoState& state, const UndoState& from)
 {
     const juce::ScopedValueSetter<bool> restoring (restoringUndoState, true);
+    // Ordinary parameter edits must keep a more recent Save or Save As destination.
+    const bool presetChanged = state.preset.file != from.preset.file || state.preset.name != from.preset.name
+                            || state.preset.fingerprint != from.preset.fingerprint;
+    const auto reference = presetChanged ? state.preset : presetReferenceSnapshot();
     for (auto* parameter : getParameters())
         parameter->beginChangeGesture();
-    setStateInformation (state.getData(), int (state.getSize()));
+    const int previous = stateReloads.load();
+    setStateInformation (state.data.getData(), int (state.data.getSize()));
+    if (stateReloads.load() == previous + 1)
+    {
+        restorePresetReference (reference);
+        presetStateChanged.store (true, std::memory_order_relaxed);
+        updatePresetModifiedState();
+    }
     for (auto* parameter : getParameters())
         parameter->endChangeGesture();
 }
@@ -502,13 +521,18 @@ juce::ValueTree RookEQProcessor::soundState()
     return tree;
 }
 
-uint64_t RookEQProcessor::soundStateFingerprint() const noexcept
+uint64_t RookEQProcessor::soundStateFingerprint (bool legacy) const noexcept
 {
     uint64_t hash = 14695981039346656037ull;
+    const auto* phaseParam = apvts.getParameter ("linearPhase");
+    const auto* styleParam = apvts.getParameter ("saturationStyle");
+    const auto* driveParam = apvts.getParameter ("saturationDrive");
+    // Keep released fingerprints when both saturation controls are at their defaults.
+    const bool omitDefaults = legacy || (styleParam->getValue() == 0 && driveParam->getValue() == 0);
     for (auto* parameter : getParameters())
     {
         const float value = parameter->getValue();
-        if (value == 0 && parameter == apvts.getParameter ("linearPhase"))
+        if (omitDefaults && value == 0 && (parameter == phaseParam || parameter == styleParam || parameter == driveParam))
             continue;
         uint32_t bits = 0;
         static_assert (sizeof (bits) == sizeof (value));
@@ -525,7 +549,9 @@ uint64_t RookEQProcessor::soundStateFingerprint() const noexcept
 RookEQProcessor::PresetReferenceSnapshot RookEQProcessor::presetReferenceSnapshot() const
 {
     PresetReferenceSnapshot snapshot;
-    snapshot.name = presetName();
+    const juce::ScopedLock sl (presetNameLock);
+    snapshot.name = presetNameValue;
+    snapshot.file = presetFileValue;
     snapshot.fingerprint = presetReferenceFingerprint.load (std::memory_order_relaxed);
     snapshot.valid = presetReferenceValid.load (std::memory_order_relaxed);
     snapshot.modified = presetModifiedValue.load (std::memory_order_relaxed);
@@ -534,16 +560,16 @@ RookEQProcessor::PresetReferenceSnapshot RookEQProcessor::presetReferenceSnapsho
 
 void RookEQProcessor::restorePresetReference (const PresetReferenceSnapshot& snapshot)
 {
-    setPresetName (snapshot.name);
+    setPresetName (snapshot.name, snapshot.file);
     presetReferenceFingerprint.store (snapshot.fingerprint, std::memory_order_relaxed);
     presetReferenceValid.store (snapshot.valid, std::memory_order_relaxed);
     presetModifiedValue.store (snapshot.modified, std::memory_order_relaxed);
     presetStateChanged.store (false, std::memory_order_relaxed);
 }
 
-void RookEQProcessor::markPresetReference (const juce::String& name)
+void RookEQProcessor::markPresetReference (const juce::String& name, const juce::File& file)
 {
-    setPresetName (name);
+    setPresetName (name, file);
     presetReferenceFingerprint.store (soundStateFingerprint(), std::memory_order_relaxed);
     presetReferenceValid.store (true, std::memory_order_relaxed);
     presetModifiedValue.store (false, std::memory_order_relaxed);
@@ -630,6 +656,11 @@ void RookEQProcessor::applyPhaseLatency (int samples, bool resume)
     setLatencySamples (samples);
 }
 
+int RookEQProcessor::saturationDelay() const noexcept
+{
+    return saturationStyle->load() > 0.5f ? OutputSaturation::latency : 0;
+}
+
 void RookEQProcessor::timerCallback()
 {
     const int delay = availableDelay.load();
@@ -638,12 +669,13 @@ void RookEQProcessor::timerCallback()
     const auto last = lastAudioAt.load();
     const bool idle = juce::Time::getMillisecondCounter() - last >= phaseIdleMs;
     const bool linear = linearPhase->load() > 0.5f;
-    if (! linear || phaseReady.load() || idle)
-        applyPhaseLatency (linear ? delay : 0, idle);
+    const bool ready = phaseReady.load() || idle || appliedDelay.load() >= delay;
+    applyPhaseLatency ((linear && ready ? delay : 0) + saturationDelay(), idle);
 }
 
 void RookEQProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
 {
+    preparedState = stateReloads.load();
     pullParameters();
     const int maxBlock = juce::jmax (64, samplesPerBlock);
     preparedBlock = maxBlock;
@@ -672,7 +704,7 @@ void RookEQProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
     phaseReady.store (true);
     availableDelay.store (phase->latency());
     startTimer (8);
-    applyPhaseLatency (linearPhase->load() > 0.5f ? phase->latency() : 0, true);
+    applyPhaseLatency ((linearPhase->load() > 0.5f ? phase->latency() : 0) + saturationDelay(), true);
 }
 
 void RookEQProcessor::releaseResources()
@@ -722,6 +754,7 @@ double RookEQProcessor::getTailLengthSeconds() const
     // Previous settings may still be audible during a crossfade.
     double transitionAllowance = decltype (chain)::toggleFadeSeconds;
     transitionAllowance += 2.0 * appliedDelay.load() / sr;
+    if (saturationDelay() != 0) transitionAllowance += 0.5;
     struct Section { double b0, h1, h2; std::complex<double> p1, p2; };
     std::array<Section, numBands * BandDesign::maxSections> sections {};
     int count = 0, finiteSamples = 0;
@@ -833,11 +866,18 @@ void RookEQProcessor::processAudio (juce::AudioBuffer<float>& buffer, bool bypas
     const auto now = juce::Time::getMillisecondCounter();
     const bool resumed = now - lastAudioAt.exchange (now) >= phaseIdleMs;
     const bool previous = blockLinear;
-    blockLinear = appliedDelay.load() != 0;
+    const int delay = appliedDelay.load();
+    blockLinear = delay >= phase->latency();
+    const bool active = delay == OutputSaturation::latency || delay == phase->latency() + OutputSaturation::latency;
+    bool restart = firstBlock || (active != blockSaturation
+                  && (resumed || startAtEndpoint.load() || phase->hasSilentHistory()));
+    blockSaturation = active;
     if (firstBlock)
     {
-        if (blockLinear)
+        const int currentState = stateReloads.load();
+        if (blockLinear || blockSaturation || preparedState != currentState)
         {
+            preparedState = currentState;
             pullParameters();
             chain.prime();
             inputTrim.setCurrentAndTargetValue (gainFromDb (inputGain->load()));
@@ -851,7 +891,9 @@ void RookEQProcessor::processAudio (juce::AudioBuffer<float>& buffer, bool bypas
              || (blockLinear != previous && (startAtEndpoint.load() || (blockLinear && ! phase->ready()))))
     {
         phase->reset (blockLinear, (1 - bypassMix) * outputTrim.getCurrentValue());
+        restart = true;
     }
+    phase->setSaturation (int (saturationStyle->load()), saturationDrive->load(), active, restart);
     phase->setRunning (blockLinear || linearPhase->load() > 0.5f);
 
     if (preparedBlock > 0 && total > preparedBlock)
@@ -929,7 +971,8 @@ void RookEQProcessor::processChunk (juce::AudioBuffer<float>& buffer, bool bypas
             juce::FloatVectorOperations::copy (dryBuffer.getWritePointer (ch),
                                                buffer.getReadPointer (ch), n);
 
-    if (bypassed && bypassMix >= 1.0f && ! blockLinear && phase->settled (false) && linearPhase->load() <= 0.5f)
+    if (bypassed && bypassMix >= 1.0f && ! blockLinear && phase->settled (false)
+        && linearPhase->load() <= 0.5f && ! phase->saturationRunning())
     {
         bypassMix = 1.0f;
         // Clear the frozen filter tail before the chain resumes.
@@ -995,6 +1038,7 @@ void RookEQProcessor::processChunk (juce::AudioBuffer<float>& buffer, bool bypas
                    runListen >= 0 ? listenBuffer.getArrayOfWritePointers() : nullptr,
                    runListen >= 0 ? listenBuffer.getNumSamples() : 0, observe);
 
+    phase->captureWet (buffer.getArrayOfWritePointers(), chans, n);
     outputTrim.setTargetValue (gainFromDb (outputGain->load()));
     if (outputTrim.isSmoothing())
     {
@@ -1120,6 +1164,7 @@ void RookEQProcessor::getStateInformation (juce::MemoryBlock& destData)
     tree.setProperty ("analyzerHoldTime", analyzerHoldTime.load(), nullptr);
     tree.setProperty ("analyzerSource", analyzerSource.load(), nullptr);
     tree.setProperty ("presetName", presetName(), nullptr);
+    tree.setProperty ("presetReferenceVersion", 2, nullptr);
     if (presetReferenceValid.load (std::memory_order_relaxed))
         tree.setProperty ("presetReference", juce::String::toHexString (
             static_cast<juce::int64> (presetReferenceFingerprint.load (std::memory_order_relaxed))), nullptr);
@@ -1167,15 +1212,16 @@ void RookEQProcessor::setStateInformation (const void* data, int sizeInBytes)
                 tree.removeChild (comparisonTree, nullptr);
             }
 
-            const auto includePhase = [] (juce::ValueTree sound)
+            const auto includeOutputControls = [] (juce::ValueTree sound)
             {
-                if (sound.isValid() && ! sound.getChildWithProperty ("id", "linearPhase").isValid())
-                    sound.appendChild (juce::ValueTree ("PARAM", { { "id", "linearPhase" }, { "value", 0.0f } }), nullptr);
+                for (auto id : { "linearPhase", "saturationStyle", "saturationDrive" })
+                    if (sound.isValid() && ! sound.getChildWithProperty ("id", id).isValid())
+                        sound.appendChild (juce::ValueTree ("PARAM", { { "id", id }, { "value", 0.0f } }), nullptr);
             };
-            includePhase (tree);
+            includeOutputControls (tree);
             if (comparisonValid)
                 for (auto& slot : recalledComparisons)
-                    includePhase (slot);
+                    includeOutputControls (slot);
 
             editorWidth  = int (tree.getProperty ("editorWidth",  Defaults::editorWidth));
             editorHeight = int (tree.getProperty ("editorHeight", Defaults::editorHeight));
@@ -1199,9 +1245,12 @@ void RookEQProcessor::setStateInformation (const void* data, int sizeInBytes)
             const auto currentFingerprint = soundStateFingerprint();
             const auto referenceText = tree.getProperty ("presetReference", juce::String()).toString();
             const bool hasReference = referenceText.isNotEmpty();
-            const auto referenceFingerprint = hasReference
+            auto referenceFingerprint = hasReference
                 ? static_cast<uint64_t> (referenceText.getHexValue64())
                 : currentFingerprint;
+            if (! tree.hasProperty ("presetReferenceVersion") && referenceFingerprint != currentFingerprint
+                && referenceFingerprint == soundStateFingerprint (true))
+                referenceFingerprint = currentFingerprint;
             presetReferenceFingerprint.store (referenceFingerprint, std::memory_order_relaxed);
             presetReferenceValid.store (true, std::memory_order_relaxed);
             presetModifiedValue.store (currentFingerprint != referenceFingerprint,
@@ -1233,7 +1282,7 @@ void RookEQProcessor::setStateInformation (const void* data, int sizeInBytes)
             if (auto* manager = juce::MessageManager::getInstanceWithoutCreating();
                 ! restoringUndoState && manager != nullptr && manager->isThisTheMessageThread())
                 if (const int delay = availableDelay.load())
-                    applyPhaseLatency (linearPhase->load() > 0.5f ? delay : 0, true);
+                    applyPhaseLatency ((linearPhase->load() > 0.5f ? delay : 0) + saturationDelay(), true);
         }
 }
 

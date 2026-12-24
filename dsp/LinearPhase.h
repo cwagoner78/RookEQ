@@ -1,6 +1,7 @@
 #pragma once
 
 #include "FilterDesign.h"
+#include "OutputSaturation.h"
 #include "PhaseSwitch.h"
 #include <juce_dsp/juce_dsp.h>
 
@@ -19,10 +20,7 @@ class LinearPhase
         double fade = 0;
     };
 
-    struct Mix
-    {
-        float left = 0, right = 0, wet = 1;
-    };
+    using Mix = OutputSaturation::Mix;
 
 public:
     LinearPhase (double rate, int maxBlock)
@@ -30,7 +28,8 @@ public:
           size (1 << order), half (size / 2), hop (half / steps), fft (order),
           input (size), regular (size), time (size), bins (size), mid (half + 1), side (half + 1),
           window (size), hann (half), basis (half), overlap (hop), rendered (hop), difference (maxBlock),
-          delayed (half + hop), wet (maxBlock), leftSwitch (rate), rightSwitch (rate)
+          delayed (half + hop), wet (maxBlock), rawWet (maxBlock), saturation (rate),
+          leftSwitch (rate), rightSwitch (rate)
     {
         const int radius = half - hop;
         trig.reserve (half + 1);
@@ -70,6 +69,7 @@ public:
         running = needed;
         if (! running)
             return;
+        saturation.restartLinear();
         cached = updating = active = false;
         std::fill (overlap.begin(), overlap.end(), Complex {});
         std::fill (rendered.begin(), rendered.end(), Complex {});
@@ -117,6 +117,20 @@ public:
     void setGain (int i, float gain) noexcept { wet[i] = gain; }
     void fadeWet (int i, float gain) noexcept { wet[i] *= gain; }
 
+    void setSaturation (int style, float drive, bool enabled, bool restart) noexcept
+    {
+        saturation.configure (style, drive, enabled, restart);
+    }
+
+    bool saturationRunning() const noexcept { return saturation.running(); }
+    bool hasSilentHistory() const noexcept { return silent == size; }
+
+    void captureWet (float* const* audio, int channels, int count) noexcept
+    {
+        for (int i = 0; i < count; ++i)
+            rawWet[i] = { audio[0][i], channels == 2 ? audio[1][i] : 0.0f };
+    }
+
     void finish (float* const* audio, int channels, int count, bool enabled) noexcept
     {
         if (! enabled && silent == size && leftSwitch.settled (true))
@@ -129,18 +143,24 @@ public:
         {
             const auto old = delayed[mixCursor];
             const bool stereo = channels == 2;
-            delayed[mixCursor] = { audio[0][i], stereo ? audio[1][i] : 0.0f, wet[i] };
+            auto& now = delayed[mixCursor];
+            now = { audio[0][i], stereo ? audio[1][i] : 0.0f, wet[i], rawWet[i] };
             const auto delta = difference[i];
             if (running && warmup > 0)
                 --warmup;
             const bool target = enabled && ready();
-            const float left = old.left + old.wet * (delta.real() + delta.imag());
-            const float right = old.right + old.wet * (delta.real() - delta.imag());
-            const bool quiet = audio[0][i] == 0 && left == 0 && (! stereo || (audio[1][i] == 0 && right == 0));
+            const std::array<float, 2> correction { delta.real() + delta.imag(), delta.real() - delta.imag() };
+            std::array<float, 2> direct { now.left, now.right };
+            std::array<float, 2> linear { old.left + old.wet * correction[0], old.right + old.wet * correction[1] };
+            if (saturation.running())
+                saturation.process (direct, linear, now, old, correction, stereo, running);
+            // Count the input too, so a hit waiting in the saturation delay prevents a restart.
+            const bool quiet = now.left == 0 && direct[0] == 0 && linear[0] == 0
+                            && (! stereo || (now.right == 0 && direct[1] == 0 && linear[1] == 0));
             silent = quiet ? std::min (size, silent + 1) : 0;
-            audio[0][i] = leftSwitch.process (audio[0][i], left, target);
+            audio[0][i] = leftSwitch.process (direct[0], linear[0], target);
             if (stereo)
-                audio[1][i] = rightSwitch.process (audio[1][i], right, target);
+                audio[1][i] = rightSwitch.process (direct[1], linear[1], target);
             if (++mixCursor == latency())
                 mixCursor = 0;
         }
@@ -333,6 +353,8 @@ private:
     std::vector<Complex> overlap, rendered, difference;
     std::vector<Mix> delayed;
     std::vector<float> wet;
+    std::vector<std::array<float, 2>> rawWet;
+    OutputSaturation saturation;
     std::vector<ResponseTrig> trig;
     PhaseSwitch leftSwitch, rightSwitch;
     std::array<Snapshot, steps + 1> history;

@@ -698,6 +698,45 @@ int main()
                     "re-enabling dynOn resets the envelope rather than resuming a stale loud reading");
     }
 
+    for (const bool bandPower : { false, true })
+    {
+        constexpr int n = 480;
+        Band b = bellAt (100.0, -18.0);
+        b.q = 40.0;
+        b.dynOn = true;
+        b.dynThresholdDb = -36.0;
+        b.dynReleaseMs = 500.0;
+        BandChain<2, 2> chain;
+        chain.setBand (0, b);
+        chain.prepare (kSr, n);
+        float samples[2][n] {}, monitor[2][n] {};
+        float* input[] { samples[0], samples[1] };
+        float* audition[] { monitor[0], monitor[1] };
+        for (int block = 0; block < 100; ++block)
+        {
+            for (int i = 0; i < n; ++i)
+                samples[0][i] = samples[1][i] = float (0.8 * std::sin (2 * 3.141592653589793 * 100 * (block * n + i) / kSr));
+            chain.process (input, 2, n);
+        }
+        if (bandPower) b.enabled = false;
+        else b.dynOn = false;
+        chain.setBand (0, b);
+        for (int block = 0; block < 101; ++block)
+        {
+            for (auto& channel : samples) std::fill_n (channel, n, 0.0f);
+            chain.process (input, 2, n);
+        }
+        b.enabled = b.dynOn = true;
+        chain.setBand (0, b);
+        for (auto& channel : samples) std::fill_n (channel, n, 0.0f);
+        chain.process (input, 2, n, nullptr, 0, 0, audition, n);
+        double peak = 0;
+        for (auto sample : monitor[0]) peak = worseOf (peak, std::abs (double (sample)));
+        expectNear (peak, 0.0, 1e-7, "reactivated detector must not replay a frozen resonance");
+        expectTrue (chain.liveDynamicEnvelopeDb (0) <= b.dynThresholdDb,
+                    "silent reactivation starts at or below threshold");
+    }
+
     {
         Band b = bellAt (1000.0, -18.0);
         b.dynOn = true;

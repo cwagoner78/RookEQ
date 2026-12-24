@@ -16,6 +16,19 @@ struct RookEQEditorTestAccess
 {
     static RookEQEditor* createEditor (RookEQProcessor& p, const juce::File& settings = {})
     { return new RookEQEditor (p, settings); }
+    static void attachUpdates (RookEQEditor& e, rookeq::UpdateChecker& checker)
+    {
+        e.updates = &checker;
+        e.pollUpdates();
+    }
+    static bool updateVisible (const RookEQEditor& e) { return e.updateLink.isVisible(); }
+    static bool updateFits (const RookEQEditor& e)
+    {
+        const auto area = e.updateLink.getBounds();
+        return e.updateLink.getParentComponent() == &e.panel && e.panel.getLocalBounds().contains (area)
+            && area.getY() >= e.saturationDrive.getBottom() && area.getBottom() <= e.linearPhase.getY()
+            && area.getX() >= e.saturationStyle.getX();
+    }
     static int selectedTheme (const RookEQEditor& e) { return e.editorThemeId; }
     static int storedTheme (const juce::File& settings) { return RookEQEditor::readThemePreference (settings); }
     static bool storeTheme (const juce::File& settings, int id)
@@ -25,6 +38,8 @@ struct RookEQEditorTestAccess
     static juce::Component& inputListenButton (RookEQEditor& e) { return e.tag.dynAuditionBtn; }
     static juce::Component& thresholdMeter (RookEQEditor& e) { return e.tag.dynMeter; }
     static juce::Button& phaseButton (RookEQEditor& e) { return e.linearPhase; }
+    static juce::ComboBox& saturation (RookEQEditor& e) { return e.saturationStyle; }
+    static juce::Slider& drive (RookEQEditor& e) { return e.saturationDrive; }
     static std::vector<juce::Component*> namedControls (RookEQEditor& e)
     {
         return { &e.settingsButton, &e.presetBtn, &e.previousPresetButton, &e.nextPresetButton,
@@ -119,6 +134,26 @@ struct RookEQEditorTestAccess
         e.inMeter.clipped[0] = true;
         e.inMeter.clipped[1] = true;
     }
+    static bool meterRowsFit (const RookEQEditor& e)
+    {
+        const auto fits = [&] (juce::Rectangle<int> area, const juce::Label& caption, const juce::Slider& trim)
+        {
+            const auto row = e.meterPeakRow (area);
+            const auto pixels = row.toFloat() * e.interfaceScale();
+            return row.getY() >= caption.getBottom() && row.getBottom() <= trim.getY()
+                && std::abs (row.getCentreX() - caption.getBounds().getCentreX()) <= 1
+                && e.meterRepaintBounds (area).contains (pixels.getSmallestIntegerContainer());
+        };
+        return fits (e.inMeterArea, e.inLabel, e.inGain) && fits (e.outMeterArea, e.outLabel, e.outGain);
+    }
+    static void readPeaks (RookEQEditor& e)
+    {
+        e.updateMeter (e.inMeter, e.processorRef.inputLevels());
+        e.updateMeter (e.outMeter, e.processorRef.outputLevels());
+    }
+    static juce::String inputPeak (const RookEQEditor& e) { return e.inMeter.peakText(); }
+    static juce::String outputPeak (const RookEQEditor& e) { return e.outMeter.peakText(); }
+    static bool outputClipped (const RookEQEditor& e) { return e.outMeter.clipped[0] || e.outMeter.clipped[1]; }
     static void leaveCurve (RookEQEditor& e)
     {
         e.hoverBand = -1;
@@ -381,6 +416,24 @@ struct RookEQEditorTestAccess
     { return e.bandOverview.getBounds(); }
     static juce::Rectangle<int> bandPanelBounds (const RookEQEditor& e)
     { return e.panel.getBounds(); }
+    static bool dashboardSymmetric (const RookEQEditor& e)
+    {
+        const auto& p = e.panel;
+        const auto& bands = e.bandOverview;
+        const int width = e.logicalBounds().getWidth();
+        const int gain = p.gain.getBounds().getCentreX();
+        const auto mirrored = [width] (juce::Rectangle<int> l, juce::Rectangle<int> r)
+        {
+            return l.getX() + r.getRight() == width && l.getRight() + r.getX() == width;
+        };
+        const auto output = e.saturationStyle.getBounds().getUnion (e.saturationDrive.getBounds());
+        const auto filters = p.filterButtons.front().getBounds().getUnion (p.filterButtons.back().getBounds());
+        return p.getX() + gain == width / 2
+            && p.freq.getBounds().getCentreX() + p.q.getBounds().getCentreX() == 2 * gain
+            && mirrored (bands.getBounds(), output.translated (p.getX(), 0))
+            && mirrored (filters.translated (p.getX(), 0), p.modeBox.getBounds().translated (p.getX(), 0))
+            && p.modeBox.getBounds().withY (p.slopeBox.getY()) == p.slopeBox.getBounds();
+    }
     static juce::String panelShapeTitle (const RookEQEditor& e)
     { return e.panel.shapeBtn.getTitle(); }
     static juce::String panelShapeTooltip (RookEQEditor& e)
@@ -402,6 +455,17 @@ struct RookEQEditorTestAccess
             && button.placement == placement
             && button.dynamicsOn == dynamics
             && button.selected == selected;
+    }
+    static float bandNumberBrightness (RookEQEditor& e, int band)
+    {
+        auto& button = e.bandOverview.buttons[size_t (band)];
+        const auto image = button.createComponentSnapshot (button.getLocalBounds(), true, 2.0f,
+                                                            juce::SoftwareImageType());
+        float peak = 0.0f;
+        for (int y = image.getHeight() / 4; y < 3 * image.getHeight() / 4; ++y)
+            for (int x = image.getWidth() / 4; x < 3 * image.getWidth() / 4; ++x)
+                peak = std::max (peak, image.getPixelAt (x, y).getPerceivedBrightness());
+        return peak;
     }
     static void clickBandOverview (RookEQEditor& e, int band)
     { e.bandOverview.buttons[size_t (band)].onClick(); }
@@ -425,6 +489,17 @@ struct RookEQEditorTestAccess
     static juce::String presetTooltip (RookEQEditor& e) { return e.presetBtn.getTooltip(); }
     static bool loadPresetFile (RookEQEditor& e, const juce::File& f)
     { return e.loadPresetFile (f, false); }
+    static void useRecentSettings (RookEQEditor& e, const juce::File& file) { e.recentPresetSettings = file; }
+    static void browse (RookEQEditor& e, int direction) { e.browsePreset (direction); }
+    static juce::File saveTarget (RookEQEditor& e) { return e.processorRef.presetFile(); }
+    static bool save (RookEQEditor& e) { return e.writePresetFile (saveTarget (e)); }
+    static bool saveAs (RookEQEditor& e, const juce::File& f) { return e.writePresetFile (f); }
+    static bool anyShapeSelected (const RookEQEditor& e)
+    {
+        for (const auto& b : e.panel.filterButtons)
+            if (b.getToggleState()) return true;
+        return false;
+    }
     static juce::RecentlyOpenedFilesList recentPresets (const juce::File& settings)
     { return RookEQEditor::readRecentPresets (settings); }
     static bool rememberRecentPreset (const juce::File& preset, const juce::File& settings)
@@ -611,6 +686,47 @@ void prepare (RookEQProcessor& p)
     p.setBusesLayout (l);
     p.setRateAndBufferSizeDetails (48000.0, 256);
     p.prepareToPlay (48000.0, 256);
+}
+
+void meterReadoutChecks()
+{
+    auto processor = std::make_unique<RookEQProcessor>();
+    auto& p = *processor;
+    setParam (p, "ingain", -6.0f);
+    setParam (p, "outgain", -3.0f);
+    prepare (p);
+    std::unique_ptr<RookEQEditor> editor (TA::createEditor (p));
+    auto& ed = *editor;
+    TA::stop (ed);
+    const auto silent = juce::String::fromUTF8 ("-\xe2\x88\x9e");
+    expectTrue (TA::inputPeak (ed) == silent && TA::outputPeak (ed) == silent, "silent meters start at minus infinity");
+    juce::AudioBuffer<float> block (4, 256);
+    juce::MidiBuffer midi;
+    block.clear();
+    block.setSample (0, 0, 0.25f);
+    block.setSample (1, 100, -1.0f);
+    p.processBlock (block, midi);
+    TA::readPeaks (ed);
+    expectTrue (TA::inputPeak (ed) == "-6.0" && TA::outputPeak (ed) == "-9.0",
+                "the stronger right-channel sample reads after input trim and after output trim");
+    p.inputLevels().bump (0, 0.25f);
+    p.outputLevels().bump (0, 2.0f);
+    TA::readPeaks (ed);
+    expectTrue (TA::inputPeak (ed) == "-6.0" && TA::outputPeak (ed) == "+6.0" && TA::outputClipped (ed),
+                "a larger output peak appears immediately and input holds independently");
+    for (int i = 0; i < 70; ++i) TA::readPeaks (ed);
+    expectTrue (TA::inputPeak (ed) == "-6.0", "short peaks remain readable for the meter hold time");
+    TA::readPeaks (ed);
+    expectTrue (TA::inputPeak (ed) == "-12.0" && TA::outputPeak (ed) == "+6.0",
+                "the next highest measured sample replaces an expired peak");
+    TA::readPeaks (ed);
+    expectTrue (TA::inputPeak (ed) == silent && TA::outputPeak (ed) == silent && TA::outputClipped (ed),
+                "silence clears the peak but leaves the clip indicator latched");
+    p.inputLevels().bump (0, 0.0001f);
+    p.outputLevels().bump (1, 0.9999f);
+    TA::readPeaks (ed);
+    expectTrue (TA::inputPeak (ed) == "-80.0" && TA::outputPeak (ed) == "0.0",
+                "readings cover quiet signals below the bars and avoid negative zero");
 }
 
 void twoBands (RookEQProcessor& p)
@@ -1036,16 +1152,18 @@ void runtimeLayoutChecks (const juce::File* directory = nullptr)
                     expectTrue (ok, what);
                 };
                 check (values (p) == before, "layout and scale changes preserve every audio parameter");
+                check (TA::meterRowsFit (ed), "peak readings fit above both faders and repaint at the selected scale");
                 check (ed.getWidth() == juce::roundToInt (float (size.x) * scale)
                            && ed.getHeight() == juce::roundToInt (float (size.y) * scale)
-                           && TA::plot (ed) == juce::Rectangle<int> (148, 70, size.x - 256, size.y - 249),
-                       "requested size produces the expected physical window and logical graph");
+                           && TA::plot (ed) == juce::Rectangle<int> (148, 70, size.x - 256, size.y - 249)
+                           && TA::dashboardSymmetric (ed),
+                       "requested size preserves the graph and mirrors the dashboard around Gain");
                 const auto analyzer = TA::analyzerBounds (ed);
                 check (analyzer.getWidth() == 220 && analyzer.getHeight() == 194
                            && analyzer.getY() == TA::plot (ed).getY()
-                           && analyzer.getRight() == TA::settingsBounds (ed).getRight()
+                           && analyzer.getRight() == TA::plot (ed).getRight()
                            && TA::plot (ed).contains (analyzer),
-                       "analyzer preferences stay inside the graph under the settings button");
+                       "analyzer preferences stay inside the upper right of the graph");
 
                 for (float hostScale : { 1.0f, 1.5f, 2.0f })
                 {
@@ -1188,6 +1306,170 @@ void fontChecks()
                     && ! contains (one, 400, 650, 110), "one has a slim stem without a bottom bar");
 }
 
+static bool finishCheck (rookeq::UpdateChecker& checker, juce::int64 now, int timeoutMs = 3000)
+{
+    const auto deadline = juce::Time::getMillisecondCounterHiRes() + timeoutMs;
+    while (checker.busy() && juce::Time::getMillisecondCounterHiRes() < deadline)
+    {
+        juce::Thread::sleep (5);
+        checker.poll (now);
+    }
+    return ! checker.busy();
+}
+
+void updateChecks()
+{
+    using Checker = rookeq::UpdateChecker;
+    const auto release = [] (const juce::String& tag)
+    {
+        return "{\"tag_name\":\"" + tag + "\",\"draft\":false,\"prerelease\":false}";
+    };
+    expectTrue (Checker::stableVersion (release ("v1.10.0")) == "1.10.0"
+                && Checker::isNewer ("1.10.0", "1.9.99") && Checker::isNewer ("2.0.0", "1.999.0")
+                && Checker::isNewer ("1.3.1", "1.3.0") && ! Checker::isNewer ("1.3.0", "1.3.0")
+                && ! Checker::isNewer ("1.2.9", "1.3.0"), "release versions compare numerically");
+    for (auto tag : { "", "3.2.1", "v", "v1.2", "v1.2.3.4", "v.1.2", "v1.2.3-beta", "v01.2.3",
+                      "v1.123456789.1", "v1.2.-3", "v1.2.3/path" })
+        expectTrue (Checker::stableVersion (release (tag)).isEmpty(), "invalid release tag rejected");
+
+    const auto newer = release ("v999.0.0");
+    expectTrue (Checker::stableVersion (newer.replace ("false", "true")).isEmpty()
+                && Checker::stableVersion (newer.replace ("\"draft\":false", "\"draft\":true")).isEmpty()
+                && Checker::stableVersion (newer.replace ("\"prerelease\":false", "\"prerelease\":true")).isEmpty()
+                && Checker::stableVersion (newer.replace ("false", "0")).isEmpty()
+                && Checker::stableVersion ("{\"tag_name\":\"v999.0.0\"}").isEmpty()
+                && Checker::stableVersion ("<html>").isEmpty()
+                && Checker::stableVersion (newer + newer).isEmpty()
+                && Checker::stableVersion (newer.dropLastCharacters (1) + ",\"x\":"
+                    + juce::String::repeatedString ("[", 40) + "0" + juce::String::repeatedString ("]", 40) + "}").isEmpty()
+                && Checker::stableVersion (newer + juce::String::repeatedString (" ", 131072)).isEmpty(),
+                "drafts, previews, malformed and oversized responses cannot advertise an update");
+    const auto url = Checker::releasePage();
+    expectTrue (url.getScheme() == "https" && url.getDomain() == "github.com"
+                && url.getSubPath() == "cwagoner78/RookEQ/releases/latest", "only the official release page opens");
+
+    const juce::TemporaryFile settings (juce::File::getSpecialLocation (juce::File::currentExecutableFile)
+                                       .getSiblingFile ("update-checks.updates"));
+    const auto file = settings.getFile();
+    const juce::int64 now = juce::Time::currentTimeMillis();
+    constexpr juce::int64 week = 604800000;
+    std::atomic<int> calls { 0 };
+    auto success = [&] { ++calls; return newer; };
+    Checker checker (file, success);
+    checker.poll (now);
+    expectTrue (! checker.weekly() && ! checker.busy() && ! file.exists() && calls == 0,
+                "no preference means no automatic requests or writes");
+    checker.checkNow();
+    checker.checkNow();
+    expectTrue (finishCheck (checker, now) && ! checker.failed() && calls == 1 && ! file.exists()
+                && checker.available() == "999.0.0", "manual clicks coalesce and do not enable weekly checks");
+    expectTrue (checker.setWeekly (true) && checker.weekly(), "weekly checks require an explicit choice");
+    checker.poll (now);
+    Checker peer (file, success);
+    peer.poll (now);
+    expectTrue (! peer.busy() && finishCheck (checker, now) && calls == 2,
+                "separate instances share the weekly attempt");
+    peer.poll (now + week - 1);
+    expectTrue (peer.available() == "999.0.0" && ! peer.busy() && calls == 2,
+                "the update notice survives a restart without a new request");
+    Checker next (file, success);
+    next.poll (now + week);
+    expectTrue (finishCheck (next, now + week) && calls == 3, "a week makes another check due");
+    Checker rewound (file, success);
+    rewound.poll (now);
+    expectTrue (! rewound.busy() && calls == 3, "clock rollback does not duplicate a weekly request");
+    expectTrue (next.setWeekly (false) && ! checker.weekly() && next.available().isEmpty(),
+                "disabling checks clears the automatic notice and opt-in");
+    next.poll (now + week * 2);
+    expectTrue (! next.busy() && calls == 3, "no checks after opt-out");
+    expectTrue (file.replaceWithText ("weekly invalid -") && ! next.weekly(),
+                "bad update preferences fail closed");
+    Checker offline (file, [] { return juce::String(); });
+    offline.checkNow();
+    expectTrue (finishCheck (offline, now) && offline.failed() && offline.available().isEmpty(),
+                "network failure is distinct from up to date");
+    expectTrue (offline.setWeekly (true), "weekly opt-in can replace a malformed file");
+    offline.poll (now);
+    expectTrue (finishCheck (offline, now) && offline.failed(), "automatic failure completes silently");
+    Checker retry (file, success);
+    retry.poll (now + 60001);
+    expectTrue (! retry.busy() && calls == 3, "a failed check does not cause repeated requests");
+    expectTrue (retry.setWeekly (false), "clear weekly preference after failure");
+    Checker current (file, [&] { return release ("v" JucePlugin_VersionString); });
+    current.checkNow();
+    expectTrue (finishCheck (current, now) && ! current.failed() && current.available().isEmpty(),
+                "the installed version produces no notice");
+
+    {
+        juce::WaitableEvent fetching, respond;
+        Checker contended (file, [&]
+        {
+            fetching.signal();
+            return respond.wait (2000) ? newer : juce::String();
+        });
+        expectTrue (contended.setWeekly (true), "enable weekly checks before lock contention");
+        contended.poll (now);
+        juce::InterProcessLock other ("RookEQ-updates-" + juce::String::toHexString (file.getFullPathName().hashCode64()));
+        const bool held = fetching.wait (2000) && other.enter (0);
+        respond.signal();
+        const bool waiting = ! finishCheck (contended, now, 40);
+        if (held) other.exit();
+        expectTrue (held && waiting && finishCheck (contended, now) && contended.available() == "999.0.0",
+                    "a successful weekly check waits for a brief preference lock");
+        Checker reopened (file, success);
+        reopened.poll (now + 60001);
+        expectTrue (! reopened.busy() && reopened.available() == "999.0.0" && calls == 3,
+                    "the weekly notice survives contention and restart without another request");
+        contended.poll (now + week);
+        const bool optedOut = fetching.wait (2000) && reopened.setWeekly (false);
+        respond.signal();
+        expectTrue (optedOut && finishCheck (contended, now + week) && ! contended.weekly()
+                    && contended.available().isEmpty(),
+                    "another instance can opt out before the weekly response arrives");
+    }
+
+    RookEQProcessor first, second;
+    prepare (first);
+    expectTrue (&first.updateChecker() == &second.updateChecker(), "processor instances share a checker");
+    std::unique_ptr<RookEQEditor> editor (TA::createEditor (first));
+    TA::attachUpdates (*editor, checker);
+    expectTrue (TA::updateVisible (*editor) && TA::updateFits (*editor),
+                "a newer release exposes a link between the two rows of output controls");
+    TA::attachUpdates (*editor, current);
+    expectTrue (! TA::updateVisible (*editor), "the link stays hidden on the current release");
+
+    juce::WaitableEvent started, stopped;
+    const auto slow = [&]
+    {
+        started.signal();
+        while (! juce::Thread::currentThreadShouldExit()) juce::Thread::sleep (2);
+        stopped.signal();
+        return newer;
+    };
+    {
+        Checker stalled (file, slow);
+        expectTrue (stalled.setWeekly (true), "enable weekly check for cancellation");
+        stalled.poll (now);
+        expectTrue (started.wait (2000), "the request starts on a worker");
+        TA::attachUpdates (*editor, stalled);
+        editor.reset();
+        expectTrue (stalled.busy() && stalled.setWeekly (false) && finishCheck (stalled, now)
+                    && stopped.wait (500) && stalled.available().isEmpty() && ! stalled.weekly(),
+                    "editor closure is independent and opt-out cancels a pending check");
+        expectTrue (stalled.setWeekly (true), "re-enable weekly checks for a pending request");
+        stalled.poll (now);
+        expectTrue (started.wait (2000) && stalled.setWeekly (false) && stalled.setWeekly (true)
+                    && finishCheck (stalled, now) && stopped.wait (500) && stalled.available().isEmpty(),
+                    "an off-on cycle cannot revive a canceled notice");
+    }
+    {
+        Checker closing (file, slow);
+        closing.checkNow();
+        expectTrue (started.wait (2000), "pending request at shutdown");
+    }
+    expectTrue (stopped.wait (500), "the final owner joins the canceled worker");
+}
+
 void themePreferenceChecks()
 {
     std::puts ("user theme persistence across editors and processes");
@@ -1327,6 +1609,23 @@ void themePreferenceChecks()
 int main (int argc, char** argv)
 {
     juce::ScopedJuceInitialiser_GUI juceInit;
+    if (argc == 2 && std::strcmp (argv[1], "--live-update-check") == 0)
+    {
+        const juce::TemporaryFile file (juce::File::getSpecialLocation (juce::File::currentExecutableFile)
+                                        .getSiblingFile ("live-check.updates"));
+        rookeq::UpdateChecker checker (file.getFile());
+        checker.checkNow();
+        const auto ok = finishCheck (checker, juce::Time::currentTimeMillis(), 12000) && ! checker.failed();
+        std::printf ("Live update checks %s, newer release %s\n", ok ? "passed" : "failed",
+                     checker.available().isNotEmpty() ? "yes" : "no");
+        return ok ? 0 : 1;
+    }
+    if (argc == 2 && std::strcmp (argv[1], "--update-checks") == 0)
+    {
+        updateChecks();
+        std::printf ("%d update checks, %d failures\n", checks, failures);
+        return failures == 0 ? 0 : 1;
+    }
     if (argc == 2 && std::strcmp (argv[1], "--font-checks") == 0)
     {
         fontChecks();
@@ -1406,6 +1705,8 @@ int main (int argc, char** argv)
                 setParam (p, "ingain", value);
                 setParam (p, "outgain", value);
                 TA::selectScale (ed, scale);
+                p.inputLevels().bump (1, 0.0001f);
+                p.outputLevels().bump (0, 1.25f);
                 TA::tick (ed);
                 const auto snapshot = ed.createComponentSnapshot (
                     ed.getLocalBounds(), true, 1.0f, juce::SoftwareImageType());
@@ -1491,6 +1792,9 @@ int main (int argc, char** argv)
     if (argc >= 3 && std::strcmp (argv[1], "--gauge-snapshot") == 0)
     {
         RookEQProcessor p;
+        setParam (p, "linearPhase", 1);
+        setParam (p, "saturationStyle", 2);
+        setParam (p, "saturationDrive", 8.0f);
         prepare (p);
         p.themeId.store (argc >= 4 ? std::atoi (argv[3]) : 0);
         p.editorRangeStep.store (4);
@@ -1506,6 +1810,8 @@ int main (int argc, char** argv)
             setParam (p, prefix + "gain", band == 1 ? 5.8f : -4.8f);
             setParam (p, prefix + "q", band == 1 ? 1.0f : 1.25f);
         }
+        setParam (p, "b2_dynon", 1);
+        setParam (p, "b2_dynthresh", -35.0f);
         setParam (p, "ingain", -2.1f);
         setParam (p, "outgain", -1.4f);
         std::unique_ptr<juce::AudioProcessorEditor> base (TA::createEditor (p));
@@ -1518,7 +1824,7 @@ int main (int argc, char** argv)
         juce::MidiBuffer midi;
         juce::Random random (0x47554745);
         double low = 0, mid = 0, smooth = 0, dcFirst = 0, dcSecond = 0;
-        TA::select (ed, 0);
+        TA::select (ed, 1);
         for (int frame = 0; frame < 100; ++frame)
         {
             block.clear();
@@ -1539,7 +1845,7 @@ int main (int argc, char** argv)
             p.processBlock (block, midi);
             if (frame % 3 == 0) TA::tick (ed);
         }
-        TA::select (ed, 0);
+        TA::select (ed, 1);
         TA::gaugeReview (ed);
         const int scale = argc >= 5 ? std::atoi (argv[4]) : 100;
         TA::selectScale (ed, scale);
@@ -1755,6 +2061,8 @@ int main (int argc, char** argv)
     }
     std::printf ("Rook EQ editor checks - headless.\n\n");
     fontChecks();
+    meterReadoutChecks();
+    updateChecks();
     themePreferenceChecks();
     cacheChecks();
     graphInteractionChecks();
@@ -1988,10 +2296,10 @@ int main (int argc, char** argv)
                             < TA::panelQ (ed).getExplicitFocusOrder(),
                     "Gain precedes Q in the panel focus order");
         expectTrue (TA::panelQ (ed).getExplicitFocusOrder()
-                            < TA::panelSlope (ed).getExplicitFocusOrder()
-                        && TA::panelSlope (ed).getExplicitFocusOrder()
-                            < TA::panelMode (ed).getExplicitFocusOrder(),
-                    "Q continues to Slope and Mode in visual order");
+                            < TA::panelMode (ed).getExplicitFocusOrder()
+                        && TA::panelMode (ed).getExplicitFocusOrder()
+                            < TA::panelSlope (ed).getExplicitFocusOrder(),
+                    "Q continues to Mode and Slope in visual order");
 
         setParam (p, "b1_shape", float (int (rookeq::Shape::lowCut)));
         TA::tick (ed);
@@ -2414,6 +2722,98 @@ int main (int argc, char** argv)
         restored->updatePresetModifiedState();
         expectTrue (restored->presetName() == "Clean Fixture" && restored->presetModified(),
                     "session recall preserves a modified preset label");
+
+        setParam (p, "linearPhase", 1);
+        p.markPresetReference ("Phase");
+        const auto phaseReference = p.presetReferenceSnapshot().fingerprint;
+        setParam (p, "linearPhase", 0);
+        setParam (p, "saturationStyle", 3);
+        TA::tick (ed);
+        expectTrue (TA::presetModified (ed), "Edge alone differs from a linear phase reference");
+        p.markPresetReference ("Edge");
+        p.getStateInformation (recalled);
+        auto legacy = juce::AudioProcessor::getXmlFromBinary (recalled.getData(), int (recalled.getSize()));
+        if (legacy != nullptr)
+        {
+            legacy->removeAttribute ("presetReferenceVersion");
+            legacy->setAttribute ("presetReference", juce::String::toHexString (juce::int64 (phaseReference)));
+            juce::AudioProcessor::copyXmlToBinary (*legacy, recalled);
+            restored->setStateInformation (recalled.getData(), int (recalled.getSize()));
+        }
+        expectTrue (legacy != nullptr && ! restored->presetModified()
+                    && restored->presetReferenceSnapshot().fingerprint == p.presetReferenceSnapshot().fingerprint,
+                    "a clean early Preview reference migrates without changing the sound");
+        setParam (p, "saturationStyle", 0);
+        setParam (p, "saturationDrive", 12);
+        TA::tick (ed);
+        expectTrue (TA::presetModified (ed), "full Drive alone differs from an Edge reference");
+        p.getStateInformation (recalled);
+        restored->setStateInformation (recalled.getData(), int (recalled.getSize()));
+        expectTrue (restored->presetModified(), "recall preserves different output controls at the same normalized value");
+    }
+
+    {
+        std::puts ("preset navigation and save target");
+        const auto root = juce::File::createTempFile ("-preset-test");
+        const auto settings = root.getChildFile ("recent.settings");
+        const auto a = root.getChildFile ("a/mix.rookeq");
+        const auto b = root.getChildFile ("b/mix.rookeq");
+        const auto c = root.getChildFile ("other.rookeq");
+        auto processor = std::make_unique<RookEQProcessor>();
+        auto& p = *processor;
+        prepare (p);
+        std::unique_ptr<RookEQEditor> ed (TA::createEditor (p));
+        TA::useRecentSettings (*ed, settings);
+        int gain = 0;
+        for (const auto& file : { c, b, a })
+        {
+            setParam (p, "b1_gain", float (++gain));
+            juce::MemoryBlock state;
+            p.getStateInformation (state);
+            expectTrue (file.getParentDirectory().createDirectory().wasOk()
+                        && file.replaceWithData (state.getData(), state.getSize())
+                        && TA::rememberRecentPreset (file, settings), "write isolated preset fixture");
+        }
+        TA::loadPresetFile (*ed, a);
+        TA::browse (*ed, 1);
+        const bool next = TA::saveTarget (*ed) == b;
+        TA::browse (*ed, 1);
+        const bool third = TA::saveTarget (*ed) == c;
+        TA::browse (*ed, 1);
+        const bool wrapped = TA::saveTarget (*ed) == a;
+        TA::browse (*ed, -1);
+        expectTrue (next && third && wrapped && TA::saveTarget (*ed) == c
+                    && TA::recentPresets (settings).getFile (0) == a,
+                    "arrows cycle the entire recent list in either direction without reordering it");
+        TA::loadPresetFile (*ed, a);
+        TA::loadPresetFile (*ed, b);
+        juce::MemoryBlock beforeB, afterB;
+        const bool readB = b.loadFileAsData (beforeB);
+        expectTrue (p.undo() && TA::saveTarget (*ed) == a && std::abs (getParam (p, "b1_gain") - 3) < 0.001f,
+                    "undo restores the exact preset path even with duplicate filenames");
+        expectTrue (p.redo() && TA::saveTarget (*ed) == b && p.undo() && TA::save (*ed)
+                    && readB && b.loadFileAsData (afterB) && beforeB == afterB,
+                    "save after redo and undo leaves the other preset intact");
+        p.beginUndoableEdit ("Adjust gain");
+        setParam (p, "b1_gain", -9.0f);
+        p.endUndoableEdit();
+        expectTrue (TA::saveAs (*ed, c) && p.undo() && TA::saveTarget (*ed) == c && p.presetModified()
+                    && p.redo() && TA::saveTarget (*ed) == c && ! p.presetModified(),
+                    "undoing a knob edit after Save As retains the new file and compares against its saved sound");
+        p.beginUndoableEdit ("Adjust gain again");
+        setParam (p, "b1_gain", -2.0f);
+        p.endUndoableEdit();
+        expectTrue (TA::save (*ed) && p.undo() && TA::saveTarget (*ed) == c && p.presetModified()
+                    && p.redo() && ! p.presetModified(), "ordinary Save also updates the baseline across undo and redo");
+        juce::MemoryBlock session;
+        p.getStateInformation (session);
+        const auto xml = juce::AudioProcessor::getXmlFromBinary (session.getData(), int (session.getSize()));
+        expectTrue (xml != nullptr && ! xml->toString().contains (root.getFileName()),
+                    "session data excludes the local preset directory");
+        p.setStateInformation (session.getData(), int (session.getSize()));
+        expectTrue (TA::saveTarget (*ed) == juce::File(), "host recall cannot inherit a preset overwrite target");
+        for (const auto& file : { a, b, c, settings, a.getParentDirectory(), b.getParentDirectory(), root })
+            file.deleteFile();
     }
 
     {
@@ -2567,6 +2967,8 @@ int main (int argc, char** argv)
 
         TA::select (ed, -1);
         expectTrue (TA::panelMode (ed).isEnabled(), "graph mode stays available without a selected band");
+        expectTrue (! TA::panelDelete (ed).getToggleState() && ! TA::anyShapeSelected (ed)
+                    && soundUnchanged(), "deselect clears band power and shape highlights without changing sound");
         TA::panelMode (ed).setSelectedItemIndex (1, juce::sendNotificationSync);
         setParam (p, "b1_place", 2.0f);
         TA::tick (ed);
@@ -2639,6 +3041,25 @@ int main (int argc, char** argv)
                         && TA::bandOverviewState (
                             ed, 2, false, false, rookeq::Placement::stereo, false, false),
                     "overview cells report occupancy, enabled state, placement and dynamics");
+
+        for (int theme = 0; theme < rookeq::kNumThemes; ++theme)
+        {
+            TA::selectTheme (ed, theme);
+            TA::tick (ed);
+            const float empty = TA::bandNumberBrightness (ed, 2);
+            setParam (p, "b3_gain", 4.0f);
+            TA::tick (ed);
+            const float saved = TA::bandNumberBrightness (ed, 2);
+            setParam (p, "b3_on", 1.0f);
+            TA::tick (ed);
+            const float active = TA::bandNumberBrightness (ed, 2);
+            expectTrue (empty > 0.20f && saved > empty + 0.08f && active > saved + 0.08f && active > 0.60f,
+                        "empty band numbers are dimmer than saved off bands and active bands stay bright");
+            setParam (p, "b3_on", 0.0f);
+            setParam (p, "b3_gain", 0.0f);
+            TA::tick (ed);
+            expectTrue (TA::bandNumberBrightness (ed, 2) == empty, "clearing a band restores its dim number");
+        }
 
         TA::clickBandOverview (ed, 1);
         TA::tick (ed);
@@ -2753,18 +3174,19 @@ int main (int argc, char** argv)
     }
 
     {
-        std::puts ("Linear phase header control");
+        std::puts ("Linear phase output control");
         RookEQProcessor p;
         prepare (p);
         std::unique_ptr<RookEQEditor> ed (TA::createEditor (p));
         ed->setVisible (true);
         ed->setSize (1040, 560);
         auto& button = TA::phaseButton (*ed);
-        expectTrue (button.isVisible() && button.getWantsKeyboardFocus()
-                        && float (button.getX()) > TA::brandBadgeBounds (*ed).getRight()
-                        && button.getRight() < TA::previousPresetBounds (*ed).getX()
-                        && ed->getComponentAt (button.getBounds().getCentre()) == &button,
-                    "Lin Phase is reachable between the brand and presets at minimum width");
+        const auto phase = ed->getLocalArea (&button, button.getLocalBounds());
+        expectTrue (button.isVisible() && button.isEnabled() && button.getWantsKeyboardFocus()
+                        && TA::bandPanelBounds (*ed).contains (phase)
+                        && phase.getX() > ed->getWidth() / 2
+                        && ed->getComponentAt (phase.getCentre()) == &button,
+                    "Lin Phase is reachable in the lower right without selecting a band");
         expectTrue (! button.getToggleState() && getParam (p, "linearPhase") == 0.0f,
                     "regular EQ is selected by default");
         const auto click = eventAt (button, button.getLocalBounds().getCentre().toFloat(), 1);
@@ -2779,6 +3201,42 @@ int main (int argc, char** argv)
         setParam (p, "linearPhase", 1.0f);
         expectTrue (button.getToggleState() && ! p.canUndo(),
                     "a host change updates Lin Phase without another edit");
+    }
+
+    {
+        RookEQProcessor p;
+        prepare (p);
+        std::unique_ptr<RookEQEditor> ed (TA::createEditor (p));
+        ed->setVisible (true);
+        ed->setSize (1040, 560);
+        auto& style = TA::saturation (*ed);
+        auto& drive = TA::drive (*ed);
+        expectTrue (style.getText() == "Off" && style.getNumItems() == 4 && drive.getValue() == 0
+                    && style.getTitle().isNotEmpty() && drive.getTitle().isNotEmpty()
+                    && style.isEnabled() && drive.isEnabled()
+                    && style.getParentComponent() == TA::phaseButton (*ed).getParentComponent()
+                    && drive.getParentComponent() == style.getParentComponent()
+                    && style.getX() == TA::phaseButton (*ed).getX() && drive.getX() > style.getRight()
+                    && style.getBounds().getCentreY() == drive.getBounds().getCentreY()
+                    && drive.getRight() == TA::settingsBounds (*ed).getRight()
+                    && drive.getBottom() < TA::phaseButton (*ed).getY(),
+                    "style and Drive form one row above Lin Phase and Settings at minimum width");
+        style.setSelectedItemIndex (1, juce::sendNotificationSync);
+        expectTrue (getParam (p, "saturationStyle") == 1 && style.getText() == "Round"
+                    && p.undo() && style.getText() == "Off", "choosing a style is one undoable edit");
+        setParam (p, "saturationStyle", 2);
+        setParam (p, "saturationDrive", 12);
+        expectTrue (style.getText() == "Warm" && drive.getValue() == 12 && drive.getTextFromValue (12) == "12.0 dB",
+                    "host saturation and drive changes reach the editor");
+        style.setSelectedItemIndex (3, juce::sendNotificationSync);
+        drive.setValue (5.5, juce::sendNotificationSync);
+        expectTrue (style.getText() == "Edge" && getParam (p, "saturationStyle") == 3
+                    && getParam (p, "saturationDrive") == 5.5f, "drive and style changes reach the processor");
+        drive.mouseDown (eventAt (drive, { 18.0f, 18.0f }, 1));
+        drive.setValue (8.0, juce::sendNotificationSync);
+        ed.reset();
+        expectTrue (p.undo() && getParam (p, "saturationDrive") == 5.5f,
+                    "closing during a Drive drag releases the gesture and leaves undo usable");
     }
 
     {
@@ -2804,9 +3262,10 @@ int main (int argc, char** argv)
                         && TA::presetBounds (ed).getRight() == TA::nextPresetBounds (ed).getX()
                         && TA::presetArrowsUseGlyphs (ed)
                         && TA::themeBounds (ed).isEmpty()
-                        && TA::comparisonBBounds (ed).getRight() < TA::settingsBounds (ed).getX()
-                        && TA::settingsBounds (ed).getRight() < TA::taglineBounds (ed).getX(),
-                    "preset, edit, comparison, settings and tagline groups follow the expected header order");
+                        && float (TA::previousPresetBounds (ed).getX()) > TA::brandBadgeBounds (ed).getRight()
+                        && TA::comparisonBBounds (ed).getRight() < TA::taglineBounds (ed).getX()
+                        && TA::previousPresetBounds (ed).getX() + TA::comparisonBBounds (ed).getRight() == ed.getWidth(),
+                    "presets, history and A/B form one centred header group");
         expectTrue (TA::copyComparisonIcon (ed) == rookeq::Icon::arrowRight
                         && TA::copyComparisonTooltip (ed) == "Copy A to B",
                     "the middle control uses a right arrow and names the copy direction");

@@ -29,4 +29,10 @@ Across 432 controlled cases, the toggle had added **44 to 46 ms** before the oth
 
 These timing results come from development tests on rendered audio. They measure the processor’s response and exclude the interface, host scheduling and audio device latency.
 
+## Keeping Soft Saturation aligned
+
+Soft Saturation works on a filtered copy of the signal after EQ. Each style has a fixed frequency range and transfer curve. The nonlinear stage runs at 64 times the host sample rate to reduce aliasing. Drive controls both the level entering that stage and the amount blended back into the signal.
+
+The resampling filters add 78 samples of delay. Rook EQ aligns the clean path with the processed copy before blending and reports the delay to the host. At 0 dB Drive you hear the clean path with that delay. Selecting **Off** removes the stage and its delay. Linear phase adds its own delay independently.
+
 [Back to Rook EQ](../README.md) · [Quick start and controls](user-guide.md)

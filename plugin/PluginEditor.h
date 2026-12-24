@@ -49,8 +49,8 @@ private:
     FieldGesture tagDrag, panelDrag;
     static void trackFieldGesture (FieldGesture&, juce::Slider&, const int& shownBand, const char* param);
     void endFieldGesture (FieldGesture&);
-    std::array<juce::String, 2> railDragParam;
-    void endRailFieldGesture();
+    std::array<juce::String, 3> globalDragParam;
+    void endGlobalFieldGestures();
     int auditionOnBand = -1;
 
     using SliderAttach = juce::AudioProcessorValueTreeState::SliderAttachment;
@@ -63,12 +63,17 @@ private:
     double bandMagnitudeDb (double f, int band) const;
     void updateDisplayRange();
 
+    static constexpr int kMeterHoldTicks = 72;
     struct MeterState
     {
         float db[2]     { -120.0f, -120.0f };
         float holdDb[2] { -120.0f, -120.0f };
         int   holdTicks[2] { 0, 0 };
         bool  clipped[2] { false, false };
+        std::array<float, kMeterHoldTicks> recentPeaks {};
+        size_t nextPeak = 0;
+        float peak = 0;
+        juce::String peakText() const;
     };
     bool updateMeter (MeterState&, rookeq::LevelProbe&);
     void drawMeter (juce::Graphics&, juce::Rectangle<int>, const MeterState&) const;
@@ -400,7 +405,7 @@ private:
         static constexpr int kH = 145;
 
         void paint (juce::Graphics&) override;
-        void resized() override;
+        void layoutControls (int cell, int inset);
     };
     BandPanel panel;
     void refreshPanel();
@@ -428,9 +433,18 @@ private:
 
     MeterState inMeter, outMeter;
     juce::Rectangle<int> inMeterArea, outMeterArea;
+    static juce::Rectangle<int> meterPeakRow (juce::Rectangle<int> area)
+    {
+        return { area.getX() - 5, 94, 69, 16 };
+    }
     juce::Rectangle<int> meterPaintBounds (juce::Rectangle<int> area) const
     {
-        return area.expanded (0, 14).withWidth (area.getWidth() + 44);
+        return area.expanded (0, 14).withWidth (area.getWidth() + 44).getUnion (meterPeakRow (area));
+    }
+    juce::Rectangle<int> meterRepaintBounds (juce::Rectangle<int> area) const
+    {
+        return meterPaintBounds (area).toFloat().transformedBy (juce::AffineTransform::scale (interfaceScale()))
+                                      .getSmallestIntegerContainer();
     }
 
     struct MeterClickListener : juce::MouseListener
@@ -503,7 +517,6 @@ private:
     int ticksSinceLog = 0;
     bool loggedLayout = false;
    #endif
-    juce::String buildStamp;
     void resetAllParameters();
     void applyTheme();
     void chooseTheme (int);
@@ -526,6 +539,10 @@ private:
     IconButton bypass;
     IconButton linearPhase;
     std::unique_ptr<ButtonAttach> linearPhaseAtt;
+    juce::ComboBox saturationStyle;
+    juce::Slider saturationDrive;
+    std::unique_ptr<ComboAttach> saturationStyleAtt;
+    std::unique_ptr<SliderAttach> saturationDriveAtt;
     IconButton resetButton;
     IconGlyphButton undoButton, redoButton;
     IconButton comparisonAButton, copyComparisonButton, comparisonBButton;
@@ -535,11 +552,15 @@ private:
     juce::Rectangle<int> taglineArea;
     void refreshPresetName();
     std::unique_ptr<juce::FileChooser> presetChooser;
-    juce::File currentPresetFile;
     void savePreset();
     bool writePresetFile (const juce::File&);
     void showPresetMenu();
     void showSettingsMenu();
+    void pollUpdates();
+    rookeq::UpdateChecker* updates = nullptr;
+    bool awaitingUpdate = false;
+    juce::HyperlinkButton updateLink;
+    juce::ScopedMessageBox updateMessage;
     void exportDiagnosticReport();
     void reportProblem();
     std::unique_ptr<juce::AlertWindow> problemDialog;
@@ -550,7 +571,7 @@ private:
     void loadPreset();
     bool loadPresetFile (const juce::File&, bool addToRecent = true);
     static juce::PropertiesFile::Options recentPresetOptions();
-    static juce::File recentPresetSettingsFile();
+    juce::File recentPresetSettings = recentPresetOptions().getDefaultFile();
     static juce::RecentlyOpenedFilesList readRecentPresets (const juce::File&);
     static bool rememberRecentPreset (const juce::File&, const juce::File&);
     static juce::File presetDirectory();

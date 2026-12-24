@@ -1,10 +1,12 @@
 #pragma once
 
 #include <juce_audio_processors/juce_audio_processors.h>
+#include <optional>
 
 #include "dsp/BandChain.h"
 #include "plugin/Diagnostics.h"
 #include "plugin/ProblemReporter.h"
+#include "plugin/UpdateChecker.h"
 #include "plugin/LevelProbe.h"
 #include "plugin/SpectrumTap.h"
 
@@ -71,6 +73,11 @@ public:
     }
     void selectComparisonSlot (ComparisonSlot);
     void copyComparisonAtoB();
+    rookeq::UpdateChecker& updateChecker()
+    {
+        if (! updates) updates.emplace();
+        return updates->get();
+    }
     rookeq::Diagnostics& diagnostics() { return diags; }
     rookeq::ProblemReporter& problemReporter()
     {
@@ -119,21 +126,28 @@ public:
         const juce::ScopedLock sl (presetNameLock);
         return presetNameValue;
     }
-    void setPresetName (const juce::String& n)
+    juce::File presetFile() const
+    {
+        const juce::ScopedLock sl (presetNameLock);
+        return presetFileValue;
+    }
+    void setPresetName (const juce::String& n, const juce::File& file = {})
     {
         const juce::ScopedLock sl (presetNameLock);
         presetNameValue = n;
+        presetFileValue = file;
     }
     struct PresetReferenceSnapshot
     {
         juce::String name;
+        juce::File file;
         uint64_t fingerprint = 0;
         bool valid = false;
         bool modified = false;
     };
     PresetReferenceSnapshot presetReferenceSnapshot() const;
     void restorePresetReference (const PresetReferenceSnapshot&);
-    void markPresetReference (const juce::String& name);
+    void markPresetReference (const juce::String& name, const juce::File& file = {});
     void updatePresetModifiedState();
     bool presetModified() const noexcept
     {
@@ -160,13 +174,20 @@ private:
     friend class RookEQStateUndoAction;
     void parameterValueChanged (int, float) override;
     void parameterGestureChanged (int parameterIndex, bool gestureIsStarting) override;
-    void restoreUndoState (const juce::MemoryBlock& state);
+    // Save destinations belong to local undo history only. Host and preset data cannot supply paths.
+    struct UndoState
+    {
+        juce::MemoryBlock data;
+        PresetReferenceSnapshot preset;
+    };
+    void restoreUndoState (const UndoState& state, const UndoState& from);
     juce::ValueTree soundState();
-    uint64_t soundStateFingerprint() const noexcept;
+    uint64_t soundStateFingerprint (bool legacy = false) const noexcept;
     void captureActiveComparisonState();
     void restoreComparisonState (const juce::ValueTree& state);
 
     juce::String presetNameValue;
+    juce::File presetFileValue;
     juce::CriticalSection presetNameLock;
     std::atomic<uint64_t> presetReferenceFingerprint { 0 };
     std::atomic<bool> presetReferenceValid { false };
@@ -178,13 +199,14 @@ private:
 
     juce::AudioProcessorValueTreeState apvts;
     juce::UndoManager undoHistory { 8 * 1024 * 1024, 30 };
-    juce::MemoryBlock undoBefore;
+    UndoState undoBefore;
     juce::String undoActionName;
     int undoCaptureDepth = 0;
     bool restoringUndoState = false;
     struct ComparisonStateStore;
     std::unique_ptr<ComparisonStateStore> comparisonStore;
     std::atomic<int> comparisonSlotValue { int (ComparisonSlot::a) };
+    std::optional<juce::SharedResourcePointer<rookeq::UpdateChecker>> updates;
     rookeq::Diagnostics diags;
     std::unique_ptr<rookeq::ProblemReporter> reporter;
     rookeq::LevelProbe inProbe, outProbe, sidechainProbe;
@@ -224,14 +246,18 @@ private:
 
     void timerCallback() override;
     void applyPhaseLatency (int samples, bool resume);
+    int saturationDelay() const noexcept;
     std::atomic<float>* linearPhase = nullptr;
+    std::atomic<float>* saturationStyle = nullptr;
+    std::atomic<float>* saturationDrive = nullptr;
     std::unique_ptr<rookeq::LinearPhase<numBands>> phase;
     std::atomic<int> availableDelay { 0 }, appliedDelay { 0 };
     static constexpr juce::uint32 phaseIdleMs = 100;
     std::atomic<juce::uint32> lastAudioAt { 0 };
     std::atomic<bool> phaseReady { true }, startAtEndpoint { true };
     bool firstBlock = true;
-    bool blockLinear = false;
+    int preparedState = 0;
+    bool blockLinear = false, blockSaturation = false;
 
     int preparedBlock = 0;
     juce::AudioBuffer<float> dryBuffer;

@@ -1,10 +1,18 @@
 # Support
 
-Rook EQ 1.3.1 is free for Windows, 64-bit VST3.
+Rook EQ 1.4.0 is free for Windows, 64-bit VST3.
 
-Download the signed installer from [GitHub](https://github.com/cwagoner78/RookEQ/releases/tag/v1.3.1) or [Gumroad](https://cwagoner78.gumroad.com/l/rook-eq). To verify the publisher, open the installer’s **Properties > Digital Signatures**, select **Clint Wagoner** and choose **Details**.
+Download the signed installer from [GitHub](https://github.com/cwagoner78/RookEQ/releases/download/v1.4.0/RookEQ-1.4.0-win64.exe) or [Gumroad](https://cwagoner78.gumroad.com/l/rook-eq). To verify the publisher, open the installer’s **Properties > Digital Signatures**, select **Clint Wagoner** and choose **Details**.
 
 Contact [Clint Wagoner](https://clintwagoner.com/). Support and fixes are offered as time allows.
+
+## Update checks
+
+Choose **Settings → Check for updates** to look up the latest stable release on GitHub. **Check for updates weekly** is off by default. If you enable it, Rook EQ checks when the editor is open and a week has passed since the last attempt. It skips automatic checks during offline rendering.
+
+GitHub receives your IP address and a generic Rook EQ client name. Rook EQ compares versions locally. The request contains no installed version, account ID, audio, project data or diagnostics. Turning off weekly checks clears the saved attempt time and release version.
+
+When a newer release is available, click **Update available** above Settings to open GitHub in your browser. Download the installer, save your project and close your DAW before installing.
 
 ## Send a private problem report
 

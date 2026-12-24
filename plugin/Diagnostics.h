@@ -58,6 +58,14 @@ public:
     const juce::String& instanceId() const { return instance; }
     static juce::String sessionId();
     static juce::String sessionHeader();
+    static constexpr const char* dataFolder() noexcept
+    {
+       #if ROOKEQ_PREVIEW
+        return JucePlugin_Name;
+       #else
+        return "Rook EQ";
+       #endif
+    }
     static juce::File logDirectory();
     static juce::String redact (const juce::String&);
     static juce::Array<juce::File> logFiles (const juce::File&);

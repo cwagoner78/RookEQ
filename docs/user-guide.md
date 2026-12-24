@@ -1,10 +1,10 @@
 # Rook EQ quick start and controls
 
-This guide covers Rook EQ 1.3.1 for Windows VST3.
+This guide covers Rook EQ 1.4.0 for Windows VST3.
 
 ## Getting started
 
-Rook EQ runs in a 64-bit Windows DAW that supports VST3 plugins. Download the signed installer from [GitHub](https://github.com/cwagoner78/RookEQ/releases/tag/v1.3.1) or [Gumroad](https://cwagoner78.gumroad.com/l/rook-eq).
+Rook EQ runs in a 64-bit Windows DAW that supports VST3 plugins. Download the signed installer from [GitHub](https://github.com/cwagoner78/RookEQ/releases/download/v1.4.0/RookEQ-1.4.0-win64.exe) or [Gumroad](https://cwagoner78.gumroad.com/l/rook-eq).
 
 Close your audio applications, then run the installer. Keep the suggested VST3 folder or click **Browse** to choose a folder your DAW scans. When updating, use your existing folder. Reopen your DAW and rescan VST3 plugins if needed.
 
@@ -17,7 +17,9 @@ Close your audio applications, then run the installer. Keep the suggested VST3 f
 
 ## Linear phase
 
-Use **Lin Phase** to the left of the preset selector. Leave it off while tracking or monitoring live input for zero added latency. Enable it when you want linear-phase filtering, for example when combining parallel tracks. Save the project to recall your choice. Projects saved before 1.3.0 open with it off.
+Use **Lin Phase** in the lower right, below **Soft Saturation**. Enable it when you want linear-phase filtering, for example when combining parallel tracks. Save the project to recall your choice. Projects saved before 1.3.0 open with it off.
+
+For zero added latency while tracking, leave **Lin Phase** and **Soft Saturation** off. The table shows the delay from Lin Phase alone.
 
 | Sample rate | Delay with Lin Phase on | Time |
 |---|---:|---:|
@@ -29,9 +31,21 @@ Your host handles delay compensation. You can switch during playback, but a fain
 
 Steep low cuts and narrow filters can introduce pre-ringing. If you hear a soft sound just before a drum hit, try a gentler slope, reduce Q or turn Lin Phase off.
 
+## Soft Saturation
+
+Choose a style in the lower right and turn up **Drive** beside it. Rook EQ blends a filtered, saturated copy of the equalized signal back in before output trim. Start with a small amount and compare at the same output level.
+
+| Style | What to listen for |
+|---|---|
+| Round | More body across a broad range of the mids. |
+| Warm | A fuller low midrange. |
+| Edge | More definition in the upper mids. |
+
+Drive ranges from 0 to 12 dB. At 0 dB the signal stays clean. Selecting any style adds 78 samples of latency, about 1.6 ms at 48 kHz, even at 0 dB Drive. This adds to any Lin Phase delay. Choose **Off** to remove the saturation delay. Older projects open with Soft Saturation off.
+
 ## Bands and filters
 
-Rook EQ provides up to 12 bands. Select a node to show its controls. The available controls follow the selected filter type.
+Rook EQ provides up to 12 bands. In the lower left, active bands have bright numbers, disabled bands have dimmer numbers and empty slots are faintest. Select a node or an occupied band number to show its controls.
 
 | Filter | Use |
 |---|---|
@@ -42,19 +56,19 @@ Rook EQ provides up to 12 bands. Select a node to show its controls. The availab
 | Band-pass | Keep a region while attenuating frequencies around it. |
 | Low-cut / High-cut | Remove frequencies below or above a corner. |
 
-Use **Q** to adjust width or resonance. Cut filters also provide a slope control. Controls that do not apply to the current shape are hidden.
+Use **Q** to adjust width or resonance. Cut filters also provide a slope control. Controls that do not apply to the current shape are disabled.
 
 Hover over a node and use the mouse wheel to adjust Q. On low-cut and high-cut nodes, the wheel adjusts slope. Double-click a gain-based node to return its gain to 0 dB. Right-click a node to delete that band. Use its power button to switch it off while retaining its settings.
 
 ## Stereo, Mid, and Side
 
-Choose the curve to edit with the three mode buttons.
+Choose **Mode** to the right of the three central knobs. This changes the graph view and sets the placement of new bands. Existing bands keep their placement.
 
-- **LR** processes both channels.
-- **M** processes the center component of a stereo signal.
-- **S** processes the difference between the channels.
+- **LR (Stereo)** processes both channels.
+- **Mid** processes the center component of a stereo signal.
+- **Side** processes the difference between the channels.
 
-With a mono input, the interface shows **MONO** instead. Mid/Side processing requires a stereo signal.
+Mid and Side require a stereo input.
 
 ## Dynamic EQ
 
@@ -88,7 +102,13 @@ Use **Settings → Graph Range** to change the vertical display range without ch
 
 Click the preset name. Choose **Open...** to load a `.rookeq` file, **Save As...** to create a new file, or **Save** to update the current file. Your DAW also saves the plugin's settings with the session.
 
-The input and output trims sit beside their meters. Adjust output level when comparing processed and bypassed sound. Click a meter to clear its clip indicator.
+The readouts under **IN** and **OUT** show the highest sample peak across both channels over roughly the last 1.2 seconds. IN follows input trim, before EQ. OUT shows the final output. Both use dBFS, with red numbers at or above 0 dBFS and −∞ for silence.
+
+The values below the meters set trim. Adjust output trim to match levels when comparing processed and bypassed sound. Click a meter to clear its clip indicator.
+
+## Updates
+
+Choose **Settings → Check for updates** to check GitHub. **Check for updates weekly** is off by default. When a new version is available, select the link above Settings to open the release page. [How update checks work](../SUPPORT.md#update-checks)
 
 ## Feedback
 

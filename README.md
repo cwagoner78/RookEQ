@@ -1,6 +1,6 @@
 # Rook EQ
 
-**Free 12-band dynamic equalizer for Windows** · VST3 x64 · v1.3.1 · [Clint Wagoner](https://clintwagoner.com/tools.html)
+**Free 12-band dynamic equalizer for Windows** · VST3 x64 · v1.4.0 · [Clint Wagoner](https://clintwagoner.com/tools.html)
 
 [Download](#download) · [What's next](#whats-next) · [Quick start](docs/user-guide.md) · [Engineering notes](docs/engineering.md) · [Build and test](#build-and-test) · [Support](SUPPORT.md)
 
@@ -10,13 +10,15 @@
 
 ## Features
 
-- **12 EQ bands** with bell, shelf, tilt, notch, band-pass, low-cut, and high-cut filters.
-- **Linear phase** for mixing and mastering. Leave **Lin Phase** off for zero added latency. [Latency and switching](docs/user-guide.md#linear-phase)
+- **12 EQ bands** with bell, shelf, tilt, notch, band-pass, low-cut, and high-cut filters. Active band numbers stand out from disabled and empty slots.
+- **[Soft Saturation](docs/user-guide.md#soft-saturation)** adds body with Round, low-mid warmth with Warm or midrange definition with Edge.
+- **Linear phase** for mixing and mastering. Leave both **Lin Phase** and **Soft Saturation** off for zero added latency. [Latency and switching](docs/user-guide.md#linear-phase)
 - **Dynamic EQ** with threshold, attack, release, and external sidechain control on gain-based filters.
 - **Stereo, Mid, and Side processing** for full-mix and targeted stereo work.
 - **Band listening** to isolate a frequency region and sweep it by ear.
 - **Spectrum analyzer** with input, output and sidechain views, adjustable resolution, smoothing, and peak hold.
-- **Presets, input/output trims, and five interface themes.**
+- **Input and output meters** show sample peaks in dBFS above the faders, with trim values below.
+- **Presets, A/B comparisons and five interface themes.**
 
 ## What's Next
 
@@ -24,8 +26,6 @@ Follow the [Rook EQ roadmap at Red Rook Audio](https://redrookaudio.com/plugins/
 
 | Feature | Status |
 |---|---|
-| **Band Visibility** dims unused band numbers to make active bands easier to identify. | Planned |
-| **Output Saturation** adds harmonic color and warmth to the processed signal. | Planned |
 | **Multichannel bus support** for 5.1, 7.1 and immersive channel layouts used in Dolby Atmos workflows. | Planned |
 | **macOS support** for running Rook EQ on Mac. | Planned |
 
@@ -33,13 +33,15 @@ Have an idea for Rook EQ? [Suggest a feature](https://github.com/cwagoner78/Rook
 
 ## Download
 
-Download the signed Rook EQ 1.3.1 installer for 64-bit Windows.
+Download the signed Rook EQ 1.4.0 installer for 64-bit Windows.
 
-[![Download the signed Windows installer](assets/windows-installer.svg)](https://github.com/cwagoner78/RookEQ/releases/download/v1.3.1/RookEQ-1.3.1-win64.exe)
+[![Download the signed Windows installer](assets/windows-installer.svg)](https://github.com/cwagoner78/RookEQ/releases/download/v1.4.0/RookEQ-1.4.0-win64.exe)
 
 Close your audio applications and run the installer. Keep the suggested VST3 folder or click **Browse** to choose a folder your DAW scans. When updating, use the existing folder to avoid duplicate copies.
 
 The [same installer is available on Gumroad](https://cwagoner78.gumroad.com/l/rook-eq). Enter $0 to download for free, or leave an optional payment to support the project.
+
+Use **Settings → Check for updates** to look for a newer release on GitHub. [Weekly checks](SUPPORT.md#update-checks) are off by default. You choose when to download and install an update.
 
 The released plugin is free for personal and commercial audio work. The [source terms](LICENSE.md) cover building, modifying and reusing the code.
 
@@ -63,11 +65,19 @@ To run just the standalone checks without JUCE, configure a separate build with 
 
 - [BandChain.h](dsp/BandChain.h) handles per-band filtering, detector routing and crossfades.
 - [LinearPhase.h](dsp/LinearPhase.h) builds symmetric filters for the Mid and Side signals.
+- [OutputSaturation.h](dsp/OutputSaturation.h) filters and oversamples the signal used for Soft Saturation.
+- [UpdateChecker.cpp](plugin/UpdateChecker.cpp) uses WinHTTP to check the latest GitHub release independently of the reporting services.
 - [PluginProcessor.cpp](plugin/PluginProcessor.cpp) connects host automation, audio buffers and saved sessions.
 - [PluginEditor.cpp](plugin/PluginEditor.cpp) draws the analyzer and handles editing gestures.
 - [Tests](tools/dsptest/) cover the signal path, state recall and editor. The design sweep tracks known response deviations separately and fails if the expected counts change.
 
 ## Release notes
+
+**[1.4.0](https://github.com/cwagoner78/RookEQ/releases/tag/v1.4.0) · December 2026**
+
+Soft Saturation adds three styles and a Drive control. It starts off in existing projects. The redesigned lower panel groups it with Lin Phase, Bypass and Reset. Band numbers now distinguish active, disabled and empty slots. The IN and OUT meters show numeric peaks, and Settings offers manual and optional weekly update checks.
+
+This release also improves preset navigation, keeps Save pointed at the right file after undo and restores muted output before the first audio block.
 
 **[1.3.1](https://github.com/cwagoner78/RookEQ/releases/tag/v1.3.1) · December 2026**
 
