@@ -4,9 +4,9 @@
 
 [Download](#download) · [What's next](#whats-next) · [Quick start](docs/user-guide.md) · [Engineering notes](docs/engineering.md) · [Build and test](#build-and-test) · [Support](SUPPORT.md)
 
-![Rook EQ with Lin Phase on, a 180 Hz boost and a dynamic cut at 3.8 kHz](assets/rook-eq-interface.png)
+![Rook EQ with Lin Phase on, Warm saturation, a 180 Hz boost and a dynamic cut at 3.8 kHz](assets/rook-eq-interface.png)
 
-*Rook EQ 1.3.1 in the Gauge theme. The two curves at 3.8 kHz show the current and maximum cut.*
+*Rook EQ 1.4.0 in the Gauge theme with Warm selected under Soft Saturation. The two curves at 3.8 kHz show the current and maximum cut.*
 
 ## Features
 
